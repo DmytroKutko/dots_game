@@ -24,4 +24,4 @@ Imperative mood with a type: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `t
 
 ## Versions
 
-`VERSION` holds `X.Y.Z+N`. `X.Y.Z` is the next release; `N` grows by one in every pull request into `develop`. Stages release `0.1.0`, `0.2.0`, `0.3.0` and `1.0.0`.
+`VERSION` holds `X.Y.Z+N`. `X.Y.Z` is repeated in `hosts/windows/package.blood`, which Windows shows in the properties of the game; `verify.sh` compares them. `X.Y.Z` is the next release; `N` grows by one in every pull request into `develop`. Stages release `0.1.0`, `0.2.0`, `0.3.0` and `1.0.0`.

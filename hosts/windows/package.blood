@@ -1,6 +1,6 @@
 Package {
     name: "dots.windows"
-    version: "0.1.0"
+    version: "0.1.2"
     entry: "dots.windows.main"
     deps: [
         Dep { name: "dots.match", caps: [] }
