@@ -2,7 +2,7 @@
 
 <img src="hosts/web/shell/icon.svg" width="96" alt="">
 
-# Dots
+# Dots Game
 
 **The pen-and-paper classic, alive on every screen.**<br>
 Surround the other dots, take them, and watch your own.
