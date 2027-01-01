@@ -52,15 +52,29 @@ pub fn perform(move effect: dots.settings.Effect) -> dots.settings.Event needs {
     }
 }
 
-/// One line without control characters or outer spaces, at most `NAME_MAX` characters.
+/// One line without control or invisible characters, outer spaces or double spaces, at most `NAME_MAX`
+/// characters. Names are unique online, so two different names must never look the same because of them.
 pub fn tidy(name: str) -> str {
     let out = ""
     let n: u64 = 0
-    for c in name.trim().chars() {
-        if n == NAME_MAX { break }
-        if c < 32u32 || c == 127u32 { continue }
+    // A space is added only when a letter follows it.
+    let space = false
+    for c in name.chars() {
+        if c < 32u32 || (c >= 127u32 && c < 160u32) || is_invisible(c) { continue }
+        if std.text.is_whitespace(c) {
+            space = n > 0
+            continue
+        }
+        if n + (if space { 2 } else { 1 }) > NAME_MAX { break }
+        if space { out.push_char(std.text.Char(32u32)); n += 1 }
         out.push_char(c)
         n += 1
+        space = false
     }
     out
+}
+
+/// Joiners, direction marks, soft hyphen, blank letters and the like.
+fn is_invisible(c: std.text.Char) -> bool {
+    c == 0xADu32 || c == 0x34Fu32 || c == 0x61Cu32 || c == 0x115Fu32 || c == 0x1160u32 || c == 0x2800u32 || c == 0x3164u32 || c == 0xFEFFu32 || c == 0xFFA0u32 || (c >= 0x180Bu32 && c <= 0x180Fu32) || (c >= 0x200Bu32 && c <= 0x200Fu32) || (c >= 0x202Au32 && c <= 0x202Eu32) || (c >= 0x2060u32 && c <= 0x206Fu32) || (c >= 0xFE00u32 && c <= 0xFE0Fu32) || (c >= 0xE0000u32 && c <= 0xE0FFFu32)
 }
