@@ -1,0 +1,83 @@
+/// What the game asks of Windows between frames: requests to the server and the kept settings.
+namespace dots.windows
+
+extern service Net {
+    fn post(id: u64, url: [u8], headers: [u8], body: [u8]) -> i32 = "dots_net_post"
+    fn take(mut words: [u64], mut out: [u8]) -> i32 = "dots_net_take"
+}
+
+/// Which server the game talks to: `server.json` beside it, written by scripts/server-env.sh.
+@derive(std.Json) struct Server { env: str = "", url: str = "", key: str = "" }
+
+struct Device {
+    server: dots.windows.Server
+    /// Where settings live; empty when nothing is to be kept.
+    dir: str
+}
+
+/// `name`: the folder with settings. Players of two windows on one computer need two of them.
+fn Device.open(here: str, name: str) -> dots.windows.Device needs { std.sys.Env, std.sys.Fs } {
+    let os = std.path.host_flavor()
+    let server = read(std.path.join_in(os, here, "server.json"))
+    let home = std.sys.Env.var("APPDATA") ?? ""
+    let server = try { std.json.decode<Server>(server)? } catch { std.json.Bad { .. } => Server {} }
+    // Accounts of the local server mean nothing to the real one.
+    let folder = if server.env == "dev" { "$name.dev" } else { name.clone() }
+    Device { dir: if home.is_empty() { "" } else { std.path.join_in(os, home, folder) }, server }
+}
+
+/// A missing file is the usual case: the first start, or a build without a server.
+fn read(path: str) -> str needs { std.sys.Fs } {
+    let text: Option<str> = try { .Some(std.sys.Fs.read_text(path)?) } catch { std.sys.IoError | std.Malformed => .None }
+    text ?? ""
+}
+
+fn Device.file(d: dots.windows.Device) -> str { std.path.join_in(std.path.host_flavor(), d.dir, "settings.json") }
+
+/// Gives the game what was kept the last time.
+fn Device.start(d: dots.windows.Device, mut a: dots.view.App) needs { std.sys.Fs } {
+    if !d.dir.is_empty() { dots.bridge.give(mut a, "kept\n${read(d.file())}") }
+}
+
+/// Carries notes both ways, see `dots.bridge`.
+fn Device.carry(d: dots.windows.Device, mut a: dots.view.App) needs { Net, std.sys.Fs, std.sys.Stdio } {
+    for note in move dots.bridge.take(mut a) {
+        if note.starts_with("keep\n") { d.keep(note[5..note.len()]) }
+        if note.starts_with("ask\n") { d.ask(mut a, note) }
+    }
+    let words: [u64; 3] = [0u64; 3]
+    let nothing: Vec<u8> = Vec.filled(0, 0u8)
+    while Net.take(mut words, mut nothing[0..0]) != 0 {
+        let body: Vec<u8> = Vec.filled(words[2], 0u8)
+        // An empty answer has been taken by the look at its size.
+        if words[2] > 0 { let n = body.len(); let _ = Net.take(mut words, mut body[0..n]) }
+        let text: Option<str> = try { .Some(std.text.from_utf8_slice(body.view_of())?) } catch { std.Malformed => .None }
+        // An answer that is not text is no answer.
+        let status = if text.is_some() { words[1] } else { 0 }
+        dots.bridge.give(mut a, "answer\n${words[0]}\n$status\n${text ?? ""}")
+    }
+}
+
+fn Device.ask(d: dots.windows.Device, mut a: dots.view.App, note: str) needs { Net } {
+    let parts = note.split("\n")
+    if parts.len() != 5 { return }
+    let id = parts[1].parse_u64() ?? 0
+    let sent = if d.server.url.is_empty() { 0i32 } else {
+        let token = if parts[3].is_empty() { "" } else { "authorization: Bearer ${parts[3]}\r\n" }
+        let headers = "content-type: application/json\r\napikey: ${d.server.key}\r\n$token"
+        let (url, head, body) = (std.bytes.of_str("${d.server.url}${parts[2]}"), std.bytes.of_str(headers), std.bytes.of_str(parts[4]))
+        Net.post(id, url.view_of(), head.view_of(), body.view_of())
+    }
+    if sent == 0 { dots.bridge.give(mut a, "answer\n$id\n0\n") }
+}
+
+/// Writes beside the old file and swaps them, so a crash never leaves half a file.
+fn Device.keep(d: dots.windows.Device, text: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if d.dir.is_empty() { return }
+    let path = d.file()
+    try {
+        std.sys.Fs.make_dir_all(d.dir)?
+        std.sys.write_text("$path.new", text)?
+        std.sys.Fs.rename("$path.new", path)?
+    } catch { _ => std.sys.Stdio.eprintln("settings were not saved") }
+}

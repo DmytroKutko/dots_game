@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds build/android/dots.apk, one file for every 64-bit ARM phone and tablet from Android 9.
-# Needs the Android SDK with its NDK, and Java 17. Gradle is not used: there are four Java files and no
+# Needs the Android SDK with its NDK, and Java 17. Gradle is not used: there are a few Java files and no
 # libraries. The APK is signed with the debug key, so it is for trying out, not for publishing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -35,6 +35,7 @@ cp "$view"/host/*.c "$view"/host/*.h "$view"/host/*.inc "$native/android/host/"
 blood build dots.android --target android-arm64 --emit cdylib --release -o "$out/stage/lib/arm64-v8a/libdots.so"
 
 cp assets/fonts/* "$out/stage/assets/fonts/"
+./scripts/server-env.sh "${DOTS_ENV:-dev}" "$out/stage/assets"
 "$tools/aapt2" compile --dir "$app/res" -o "$out/res.zip"
 "$tools/aapt2" link "$out/res.zip" -I "$platform" --manifest "$app/AndroidManifest.xml" \
   --version-name "$name" --version-code "$code" --java "$out/gen" --debug-mode -o "$out/base.apk"

@@ -1,7 +1,9 @@
 // The browser side of the game: canvases, input and the frame loop. No rules and no drawing decisions.
 import { openWindow } from './window.js'
 import { renderer } from './render.js'
-import { EV } from './abi.js'
+import { EV, ROLE } from './abi.js'
+import { bindEditor } from './editor.js'
+import { openNotes } from './notes.js'
 
 // Our own events, see web.blood.
 const HOST_START = 1000
@@ -38,6 +40,7 @@ async function start() {
   const inks = { baseInk: canvas('texts').getContext('2d'), overlayInk: canvas('texts-over').getContext('2d') }
 
   let width = 0, height = 0, scale = 0, stopped = false
+  const notes = await openNotes(page)
   const send = (type = 0, mods = 0, a = 0, b = 0) => {
     if (stopped) return null
     try {
@@ -58,6 +61,49 @@ async function start() {
       c.height = Math.round(height * scale)
     }
     send(EV.resize, 0, Math.round(width * 16), Math.round(height * 16))
+  }
+
+  // `ui.web` leaves the text of a field to the page, so every field on the screen has a real input. It shows
+  // the text, the hint and the caret, and brings the keyboard of a phone, the clipboard and input methods.
+  // The game still draws the frame and takes the clicks.
+  const fields = new Map()
+  let typing = null
+  const commit = (id, op, anchor, caret, text, basis) => page.edit(performance.now(), id, op, anchor, caret, text, basis)
+  const addField = field => {
+    const input = document.createElement('input')
+    input.setAttribute('aria-label', field.name)
+    input.placeholder = field.name
+    input.tabIndex = -1
+    game.append(input)
+    const made = { input, sync: bindEditor(input, field.id, commit) }
+    fields.set(field.id, made)
+    return made
+  }
+  const follow = picture => {
+    if (!picture) return
+    const seen = new Set()
+    typing = null
+    for (const field of picture.controls) {
+      if (field.role !== ROLE.textField) continue
+      seen.add(field.id)
+      const made = fields.get(field.id) ?? addField(field)
+      const [x, y, w, h] = field.rect
+      Object.assign(made.input.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` })
+      made.sync(field, picture)
+      if (field.id === picture.focus) typing = made
+    }
+    for (const [id, made] of fields) {
+      if (seen.has(id)) continue
+      made.input.remove()
+      fields.delete(id)
+    }
+    if (fields.size) game.style.setProperty('--field', page.exports.is_dark(page.handle) ? '#FFFFFF' : '#1D2C63')
+    const active = document.activeElement
+    if (typing) {
+      if (active !== typing.input) typing.input.focus({ preventScroll: true })
+    } else if (active !== game && (active === document.body || game.contains(active))) {
+      game.focus({ preventScroll: true })
+    }
   }
 
   // Positions travel in sixteenths of a point. Moves wait for the frame, because only the last one matters.
@@ -82,7 +128,7 @@ async function start() {
   game.addEventListener('pointerdown', e => {
     if (e.button !== 0) return
     e.preventDefault()
-    game.focus({ preventScroll: true })
+    if (!typing) game.focus({ preventScroll: true })
     game.setPointerCapture(e.pointerId)
     moved = null
     const touch = e.pointerType === 'touch'
@@ -121,7 +167,8 @@ async function start() {
     if (e.button !== 0) return
     if (lift(e) || !e.isPrimary) return
     flushMove()
-    send(EV.up, 0, ...at(e))
+    // A phone opens its keyboard only for a focus given during the touch itself.
+    follow(send(EV.up, 0, ...at(e)))
   })
   game.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') moved = [-16, -16] })
   game.addEventListener('pointercancel', e => { lift(e); moved = null; send(EV.blur) })
@@ -137,6 +184,7 @@ async function start() {
   }, { passive: false })
   window.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+    if (typing && !['Tab', 'Enter', 'Escape'].includes(e.key)) return
     const code = KEYS[e.key] ?? ([...e.key].length === 1 ? e.key.codePointAt(0) : 0)
     if (!code) return
     e.preventDefault()
@@ -150,6 +198,7 @@ async function start() {
 
   send(HOST_START, 0, crypto.getRandomValues(new Uint32Array(1))[0] >>> 2)
   theme()
+  notes.start()
   game.dataset.renderer = kind
 
   // The ink is never quite still, so every frame is drawn. A hidden tab gets no frames.
@@ -160,6 +209,8 @@ async function start() {
     const picture = send()
     if (!picture) return
     try {
+      notes.carry()
+      follow(picture)
       draw(picture, width, height, scale, inks)
     } catch (error) {
       stopped = true
