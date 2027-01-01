@@ -52,6 +52,10 @@ test "after the end dots are refused and a new match starts clean" {
     s.frame(0.016)
     click(mut s, 7, 6)
     assert s.play.game.moves.len() == 1
+    // A third click of somebody in a hurry is not a wish to play again.
+    s.hear(.Again)
+    assert !s.turning
+    wait(mut s, BAR_REST + 0.1)
     s.hear(.Again)
     wait(mut s, PAGE + 0.1)
     assert !s.is_over() && s.play.game.moves.len() == 0

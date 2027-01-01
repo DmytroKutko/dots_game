@@ -133,6 +133,26 @@ pub fn Sheet.wheel(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, x: f32, y:
     b.zoom_about(x, y, std.f32.exp(-0.003 * std.f32.clamp(dy, -150.0, 150.0)))
 }
 
+/// Two fingers: the point between them stays under them while they move and spread. `x`, `y` is the
+/// middle now, `dx`, `dy` its way since the last time, `ratio` how much further apart they are.
+pub fn Sheet.pinch(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, x: f32, y: f32, dx: f32, dy: f32, ratio: f32, w: f32, h: f32) {
+    b.box(g, w, h)
+    let (ax, ay) = (x - w * 0.5, y - h * 0.5)
+    let before = unit(b.gw, b.gh, w, h) * b.zoom
+    let (fx, fy) = (b.cx + (ax - dx) / before, b.cy + (ay - dy) / before)
+    b.zoom = std.f32.clamp(b.zoom * ratio, 1.0, MAX_ZOOM)
+    b.zoom_to = b.zoom
+    let after = unit(b.gw, b.gh, w, h) * b.zoom
+    b.cx = limit(fx - ax / after, b.gw, w / after, 0.0)
+    b.cy = limit(fy - ay / after, b.gh, h / after, 0.0)
+    b.zooming = false
+    b.gliding = false
+    b.down = false
+    b.panning = false
+    b.vx = 0.0
+    b.vy = 0.0
+}
+
 fn Sheet.zoom_about(mut b: dots.view.sheet.Sheet, x: f32, y: f32, factor: f32) {
     let (vis_w, vis_h) = b.visible()
     let s = b.vw / vis_w

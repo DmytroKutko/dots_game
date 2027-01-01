@@ -1,0 +1,57 @@
+/// The players one under another, for a panel beside the sheet.
+namespace dots.view.kit
+
+const LIST_GAP: f32 = 4.0
+
+/// Two players have room to breathe, four must share the height of a phone on its side.
+fn list_row(n: u64) -> f32 { if n <= 2 { 54.0 } else if n == 3 { 46.0 } else { 36.0 } }
+
+pub fn list_h(n: u64) -> f32 { n.to_f32() * (list_row(n) + LIST_GAP) - LIST_GAP }
+
+/// Like `players`, but downwards and exactly `wide`. The line under the name goes when the rows are low.
+pub fn players_list(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, seats: [dots.view.kit.Seat], on: u64, wide: f32, now: f32, t: f32) {
+    let n = std.num.min<u64>(seats.len, 4)
+    if n == 0 { return }
+    let row = list_row(n)
+    let step = row + LIST_GAP
+    let total = list_h(n)
+    let size: f32 = if n <= 2 { 30.0 } else { 24.0 }
+    let name_f = font(if n <= 2 { 17.0 } else { 16.0 }, SEMI)
+    let sub_f = font(13.0, REG)
+    let y = std.num.min<u64>(on, n - 1).to_f32() * step
+    let top = v.spring("${key}~top", y, LEFT_EDGE)
+    let low = std.num.max<f32>(top + 20.0, v.spring("${key}~low", y + row, RIGHT_EDGE))
+    v.stack(key, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: total }, style: v.style(ui.Style { opacity: clamp01(t) }) }) { mut v =>
+        v.col("glide", ui.Box.fixed(wide, total)) { mut v =>
+            v.decorative()
+            v.spacer("before", .Fixed { pt: 1.0 }, .Fixed { pt: std.num.max<f32>(top, 0.0) })
+            v.rect("pill", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: low - top }, style: v.style(ui.Style { bg: .Some(p.ink), radius: 10.0 }) })
+        }
+        v.col("seats", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: total }, gap: LIST_GAP }) { mut v =>
+            for i in 0..n {
+                let s = seats[i]
+                let at = i.to_f32() * step
+                let cover = covered(top, low, at, at + row)
+                let fade: f32 = if s.out { 0.55 } else { 0.0 }
+                let color = mix(mix(p.ink, p.on_ink, cover), p.bg, fade)
+                let words = wide - 24.0 - 22.0 - 20.0 - number_w(s.score, size, BOLD)
+                v.row_ix(i, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: row }, gap: 10.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                    v.stack("pen", ui.Box.fixed(22.0, 22.0)) { mut v =>
+                        let beat = 1.0 + 0.09 * cover * std.f32.sin(now * 4.2)
+                        ink(mut v, "ink", 22.0) { mut c =>
+                            dot(mut c, 11.0, 11.0, 11.0, mix(p.paper, p.bg, fade))
+                            blob(mut c, 11.0, 11.0, 16.5 * beat * pop(t), mix(dots.view.kit.pen(s.pen), p.bg, fade), now + s.pen.to_f32())
+                        }
+                    }
+                    v.col("words", ui.Box { w: .Fixed { pt: words }, h: .Hug }) { mut v =>
+                        v.decorative()
+                        v.text_box("name", fit(s.name, name_f, words), .Fixed { pt: words }, .Fixed { pt: 21.0 }, v.style(ui.Style { font: name_f, color: .Some(color), text_trim: .Cap }))
+                        if row >= 44.0 { v.text_box("sub", fit(s.sub, sub_f, words), .Fixed { pt: words }, .Fixed { pt: 17.0 }, v.style(ui.Style { font: sub_f, color: .Some(color), text_trim: .Cap })) }
+                    }
+                    number(mut v, "score", s.score, size, BOLD, color)
+                }
+                v.describe_label("${s.name}, ${s.sub}, ${std.f32.round(std.num.max<f32>(s.score, 0.0)).to_u64()}")
+            }
+        }
+    }
+}

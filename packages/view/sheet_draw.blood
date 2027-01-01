@@ -12,7 +12,7 @@ const BARS: u64 = 4
 const STRIPS_PER_CANVAS: u64 = 40
 
 /// `live`: somebody may place a dot now. `calm`: only short fades, no waves and wobbles.
-@derive(Copy) pub struct Show { pub live: bool, pub calm: bool }
+@derive(Copy) pub struct Show { pub live: bool, pub calm: bool, pub radius: f32 = 8.0 }
 
 fn rgb(r: u8, g: u8, b: u8) -> ui.Color { ui.Color.srgb(r, g, b, 1.0) }
 
@@ -75,7 +75,7 @@ pub fn draw(mut v: ui.View<dots.view.Msg>, key: str, b: dots.view.sheet.Sheet, g
     let paper = dots.view.kit.palette(false).paper
     let inks: [ui.Color; 4] = [dots.view.kit.pen(colors[0]), dots.view.kit.pen(colors[1]), dots.view.kit.pen(colors[2]), dots.view.kit.pen(colors[3])]
     let clip = ui.Rect.new(0.0, 0.0, w, h)
-    let clipped = v.style(ui.Style { radius: 8.0, clip_children: true, snap_children: true })
+    let clipped = v.style(ui.Style { radius: show.radius, clip_children: true, snap_children: true })
     v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: clipped }) { mut v =>
         let strips = b.strips.len()
         for n in 0..(strips + STRIPS_PER_CANVAS - 1) / STRIPS_PER_CANVAS {

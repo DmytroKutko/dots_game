@@ -6,6 +6,8 @@ import { EV } from './abi.js'
 // Our own events, see web.blood.
 const HOST_START = 1000
 const HOST_THEME = 1001
+const HOST_TOUCH = 1002
+const HOST_PINCH = 1003
 
 const SHIFT = 2
 // Keys without a character of their own, by the numbers `ui` uses.
@@ -65,23 +67,64 @@ async function start() {
     if (moved) send(EV.move, 0, ...moved)
     moved = null
   }
+  const fingers = new Map()
+  const bits = new DataView(new ArrayBuffer(4))
+  let span = 0
+  // Two fingers move and zoom the sheet. Until all are lifted, none of them places a dot.
+  const pinch = () => {
+    const [a, b] = fingers.values()
+    const next = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1
+    bits.setFloat32(0, span ? next / span : 0)
+    send(HOST_PINCH, bits.getUint32(0), Math.round((a[0] + b[0]) / 2), Math.round((a[1] + b[1]) / 2))
+    span = next
+  }
+  let pinched = false
   game.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || !e.isPrimary) return
+    if (e.button !== 0) return
     e.preventDefault()
     game.focus({ preventScroll: true })
     game.setPointerCapture(e.pointerId)
     moved = null
+    const touch = e.pointerType === 'touch'
+    if (touch) {
+      fingers.set(e.pointerId, at(e))
+      if (fingers.size > 1) {
+        pinched = true
+        span = 0
+        send(EV.blur)
+        if (fingers.size === 2) pinch()
+        return
+      }
+      pinched = false
+    } else if (!e.isPrimary) {
+      return
+    }
+    send(HOST_TOUCH, 0, touch ? 1 : 0)
     send(EV.move, 0, ...at(e))
     send(EV.down, 0, ...at(e))
   })
-  game.addEventListener('pointermove', e => { if (e.isPrimary) moved = at(e) })
+  game.addEventListener('pointermove', e => {
+    if (fingers.has(e.pointerId)) {
+      fingers.set(e.pointerId, at(e))
+      if (fingers.size === 2 && pinched) return pinch()
+    }
+    if (e.isPrimary && !pinched) moved = at(e)
+  })
+  const lift = e => {
+    fingers.delete(e.pointerId)
+    span = 0
+    const wasPinch = pinched
+    if (!fingers.size) pinched = false
+    return wasPinch
+  }
   game.addEventListener('pointerup', e => {
-    if (e.button !== 0 || !e.isPrimary) return
+    if (e.button !== 0) return
+    if (lift(e) || !e.isPrimary) return
     flushMove()
     send(EV.up, 0, ...at(e))
   })
-  game.addEventListener('pointerleave', () => { moved = [-16, -16] })
-  game.addEventListener('pointercancel', () => { moved = null; send(EV.blur) })
+  game.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') moved = [-16, -16] })
+  game.addEventListener('pointercancel', e => { lift(e); moved = null; send(EV.blur) })
   window.addEventListener('blur', () => send(EV.blur))
   game.addEventListener('wheel', e => {
     // With Ctrl it is the browser's own zoom, or a pinch on a touchpad, which should zoom the sheet.

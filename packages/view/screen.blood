@@ -14,6 +14,12 @@ namespace dots.view
     PlaceTarget
     Finish
     Again
+    /// Two fingers touched the window; `x`, `y` is the point between them.
+    PinchBegan { x: f32, y: f32 }
+    PinchMoved { x: f32, y: f32, ratio: f32 }
+    /// Puts the tentative dot of a touch for good, or takes it away.
+    Confirm
+    Cancel
     /// Pressed anywhere in the window.
     Splash { x: f32, y: f32 }
 }
@@ -28,6 +34,8 @@ pub struct Screen {
     pub h: f32 = 800.0
     pub mx: f32 = -100.0
     pub my: f32 = -100.0
+    /// Around the content, for system bars and the camera of a phone.
+    pub insets: ui.Insets = ui.Insets.all(0.0)
     pub dark: bool = false
     pub calm: bool = false
     /// Seconds since the start and since this match appeared.
@@ -39,6 +47,18 @@ pub struct Screen {
     pub shown: [f32; 4] = [0.0; 4]
     /// Seconds left in which a second click on "finish" ends the match.
     pub sure: f32 = 0.0
+    /// The last press came from a finger: a tap only offers a dot, and `Confirm` places it.
+    pub touching: bool = false
+    /// A finger or a button is down.
+    pub held: bool = false
+    /// The dot offered by a tap.
+    pub offered: Option<u64> = .None
+    /// Since the buttons of the bar last changed places.
+    priv bar_age: f32 = 100.0
+    /// Seconds since somebody did something.
+    pub idle: f32 = 0.0
+    priv pinch_x: f32 = 0.0
+    priv pinch_y: f32 = 0.0
     /// A clean page is sliding over the finished match.
     pub turning: bool = false
     pub seed: u64
@@ -53,6 +73,8 @@ const SURE: f32 = 3.0
 /// A second click of a double click on a fresh dot is not a mistake to shake at.
 const DOUBLE_CLICK: f32 = 0.4
 const PAGE: f32 = 0.5
+/// Buttons that have just changed places do not listen for so long.
+const BAR_REST: f32 = 0.5
 
 pub fn Screen.new(move play: dots.match.State, seed: u64) -> dots.view.Screen {
     let s = Screen { play, seed, sheet: dots.view.sheet.Sheet.new(), ink: dots.view.ink.Ink.new(), touch: dots.view.kit.Touch {} }
@@ -82,11 +104,13 @@ fn Screen.pen(s: dots.view.Screen) -> ui.Color { dots.view.kit.pen(s.play.pens[s
 fn Screen.t(s: dots.view.Screen, i: u64) -> f32 { if s.calm { 1.0 } else { dots.view.motion.stagger(s.now, i) } }
 
 pub fn Screen.hear(mut s: dots.view.Screen, msg: dots.view.Msg) {
+    if msg != .SheetLeave { s.idle = 0.0 }
     match msg {
         .SheetMove { x, y, w, h } => s.sheet.pointer(s.play.game, x, y, w, h)
-        .SheetDown { x, y, w, h } => s.sheet.press(s.play.game, x, y, w, h)
+        .SheetDown { x, y, w, h } => { if !s.on_controls(x, y) { s.sheet.press(s.play.game, x, y, w, h) } }
         .SheetUp { x, y, w, h } => {
-            if s.sheet.release(s.play.game, x, y, w, h) is .Some(at) { s.place(at) }
+            if s.sheet.release(s.play.game, x, y, w, h) is .Some(at) { if s.touching { s.offer(at) } else { s.place(at) } }
+            if s.touching { s.sheet.leave() }
         }
         .SheetWheel { x, y, dy, w, h } => s.sheet.wheel(s.play.game, x, y, dy, w, h)
         .SheetLeave => s.sheet.leave()
@@ -96,13 +120,27 @@ pub fn Screen.hear(mut s: dots.view.Screen, msg: dots.view.Msg) {
         .Nudge { dx, dy } => s.sheet.nudge(s.play.game, dx, dy)
         .PlaceTarget => { if s.sheet.hover is .Some(at) { s.place(at) } }
         .Finish => {
-            if s.is_over() { return }
+            if s.is_over() || s.bar_age < BAR_REST { return }
             if s.sure <= 0.0 { s.sure = SURE; return }
             s.sure = 0.0
             dots.match.reduce(mut s.play, .Finished)
             s.end()
         }
-        .Again => { if s.is_over() { s.turning = true } }
+        .Again => { if s.is_over() && s.bar_age >= BAR_REST { s.turning = true } }
+        .PinchBegan { x, y } => {
+            s.sheet.leave()
+            s.held = false
+            s.pinch_x = x
+            s.pinch_y = y
+        }
+        .PinchMoved { x, y, ratio } => {
+            let a = s.area()
+            s.sheet.pinch(s.play.game, x - a.x, y - a.y, x - s.pinch_x, y - s.pinch_y, ratio, a.w, a.h)
+            s.pinch_x = x
+            s.pinch_y = y
+        }
+        .Confirm => { if s.offered is .Some(at) { s.place(at) } }
+        .Cancel => { s.offer_none() }
         .Splash { x, y } => {
             s.mx = x
             s.my = y
@@ -110,6 +148,19 @@ pub fn Screen.hear(mut s: dots.view.Screen, msg: dots.view.Msg) {
             if s.sheet.hover.is_none() { s.ink.splash(x, y, s.pen()) }
         }
     }
+}
+
+/// A tap shows where the dot would go.
+fn Screen.offer(mut s: dots.view.Screen, at: u64) {
+    if s.turning || s.is_over() || !s.play.may_place(at) { return }
+    if s.offered.is_none() { s.bar_age = 0.0 }
+    s.offered = .Some(at)
+    s.sure = 0.0
+}
+
+fn Screen.offer_none(mut s: dots.view.Screen) {
+    if s.offered.is_some() { s.bar_age = 0.0 }
+    s.offered = .None
 }
 
 /// Puts a dot for the player to move. Of several clicks in one frame only the first counts.
@@ -121,6 +172,7 @@ fn Screen.place(mut s: dots.view.Screen, at: u64) {
     }
     dots.match.reduce(mut s.play, .Placed(at))
     s.placed = true
+    s.offer_none()
     s.last = .Some(at)
     s.last_age = 0.0
     s.sure = 0.0
@@ -130,6 +182,8 @@ fn Screen.place(mut s: dots.view.Screen, at: u64) {
 
 /// The match has just ended: a single winner gets the celebration.
 fn Screen.end(mut s: dots.view.Screen) {
+    s.offer_none()
+    s.bar_age = 0.0
     if s.play.game.winners().len() == 1 { s.ink.celebrate(s.w, s.h, s.pen()) }
 }
 
@@ -145,6 +199,13 @@ pub fn Screen.frame(mut s: dots.view.Screen, dt: f32) {
     if s.turning {
         s.sheet.wiped += dt / PAGE
         if s.sheet.wiped >= 1.0 { s.fresh() }
+    }
+    s.bar_age += dt
+    s.idle += dt
+    if s.touching {
+        // A lifted finger is nowhere; the offered dot stays in sight while the sheet is moved.
+        if !s.held { s.mx = -100.0; s.my = -100.0 }
+        if !s.sheet.down || s.sheet.panning { s.sheet.hover = s.offered }
     }
     s.ink.tick(dt, s.mx, s.my, s.pen(), s.calm)
     s.sheet.quiet = s.turning || s.is_over()
