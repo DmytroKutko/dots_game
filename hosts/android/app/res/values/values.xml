@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="game" type="id" />
+    <string name="app_name">Крапки</string>
+    <color name="frame">#E9EAEC</color>
+    <color name="sheet">#FEFEFB</color>
+    <style name="Game" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/frame</item>
+        <item name="android:colorPrimaryDark">@color/frame</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
