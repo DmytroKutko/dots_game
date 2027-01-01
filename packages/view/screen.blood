@@ -13,6 +13,7 @@ pub struct Screen {
     pub my: f32 = -100.0
     /// Around the content, for system bars and the camera of a phone.
     pub insets: ui.Insets = ui.Insets.all(0.0)
+    pub lang: dots.l10n.Lang = .Uk
     pub dark: bool = false
     pub calm: bool = false
     /// Seconds since the start and since this match appeared.
@@ -207,3 +208,5 @@ fn roll(from: f32, to: f32, dt: f32) -> f32 {
     let step = std.num.max<f32>(d.abs() * dots.view.motion.follow(5.0, dt), 2.0 * dt)
     if d.abs() <= step { to } else if d > 0.0 { from + step } else { from - step }
 }
+
+fn Screen.tr(s: dots.view.Screen, w: dots.l10n.Word) -> str { s.lang.say(w) }

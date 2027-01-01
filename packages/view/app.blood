@@ -36,6 +36,7 @@ pub struct App {
     /// The system's wishes; the settings may say otherwise.
     pub system_dark: bool = false
     pub system_calm: bool = false
+    pub system_lang: dots.l10n.Lang = .Uk
     /// Texts being typed.
     pub nick: str = ""
     pub code: str = ""
@@ -109,6 +110,12 @@ pub fn App.save(a: dots.view.App) -> Vec<u8> {
 }
 
 pub fn App.dark(a: dots.view.App) -> bool { match a.settings.state.settings.theme { .System => a.system_dark, .Light => false, .Dark => true } }
+pub fn App.lang(a: dots.view.App) -> dots.l10n.Lang { a.settings.state.settings.language ?? a.system_lang }
+/// The name of the game, for the window.
+pub fn App.title(a: dots.view.App) -> str { a.lang().say(.Title) }
+
+fn App.tr(a: dots.view.App, w: dots.l10n.Word) -> str { a.screen.lang.say(w) }
+fn App.fill(a: dots.view.App, w: dots.l10n.Word, x: str) -> str { a.screen.lang.fill(w, x) }
 pub fn App.calm(a: dots.view.App) -> bool { match a.settings.state.settings.effects { .System => a.system_calm, .Full => false, .Calm => true } }
 
 /// Entrance progress of the i-th element.
@@ -134,7 +141,7 @@ pub fn App.is_moving(a: dots.view.App) -> bool { a.next.is_some() || a.since < 2
 pub fn App.field_size(a: dots.view.App) -> f32 { match a.page { .Local => 19.0, .Friends => 24.0, _ => 20.0 } }
 
 /// What this player is called where no server is needed.
-fn App.me(a: dots.view.App) -> str { let n = a.settings.state.settings.name; if n.is_empty() { "Гравець" } else { n.clone() } }
+fn App.me(a: dots.view.App) -> str { let n = a.settings.state.settings.name; if n.is_empty() { a.tr(.Player) } else { n.clone() } }
 
 /// An offer to finish that waits for this player's answer.
 fn App.asked(a: dots.view.App) -> Option<u64> {
@@ -162,7 +169,7 @@ fn App.roll(mut a: dots.view.App) -> u64 {
 /// Leaves for another screen: ink covers this one from the place of the click.
 pub fn App.go(mut a: dots.view.App, to: dots.view.Page) {
     if to == a.page && a.deal.is_none() { return }
-    if (to == .Rules || to == .Settings) && a.page != .Nickname { a.back = a.page }
+    if (to == .Rules || to == .Settings) && a.page != .Nickname && a.page != .Language { a.back = a.page }
     a.next = .Some(to)
     let away = a.screen.mx < 0.0 || a.screen.my < 0.0
     let (x, y) = if away { (a.screen.w * 0.5, a.screen.h * 0.5) } else { (a.screen.mx, a.screen.my) }
@@ -209,6 +216,7 @@ fn App.escape(mut a: dots.view.App) {
         .Match => { if a.screen.offered.is_some() { a.screen.hear(.Cancel) } else { a.go(if a.screen.is_over() { .Result } else { .Leave }) } }
         .Leave => a.go(.Match)
         .Rules | .Settings => { let back = a.back; a.go(if back == .Rules || back == .Settings { .Menu } else { back }) }
+        .Language => a.go(.Settings)
         .Nickname => a.go(if a.after_nick == .Settings { .Settings } else { .Menu })
         .Search => { a.net(.SearchStopped); a.go(.Menu) }
         .Room => { a.net(.RoomLeft); a.go(.Friends) }
@@ -244,7 +252,7 @@ pub fn App.called(mut a: dots.view.App, code: str) {
 
 /// Whether the host could put the invitation on the clipboard.
 pub fn App.copied(mut a: dots.view.App, done: bool) {
-    a.say(if !done { "Не вдалося скопіювати. Продиктуй другові код." } else if a.place.is_empty() { "Код скопійовано." } else { "Посилання скопійовано. Надішли його другові." })
+    a.say(if !done { a.tr(.CopyFailed) } else if a.place.is_empty() { a.tr(.CodeCopied) } else { a.tr(.LinkCopied) })
 }
 
 fn App.sign_in(mut a: dots.view.App) {
@@ -278,7 +286,7 @@ pub fn App.hear(mut a: dots.view.App, move msg: dots.view.Msg) {
             let names: Vec<str> = []
             for i in 0..a.setup.count {
                 let name = dots.settings.tidy(a.setup.names[i])
-                names.push(if name.is_empty() { "Гравець ${i + 1}" } else { move name })
+                names.push(if name.is_empty() { a.fill(.PlayerN, "${i + 1}") } else { move name })
             }
             a.deal = .Some(dots.match.Table { sheet: sheet_at(a.setup.sheet), names })
             a.go(.Match)
@@ -314,6 +322,7 @@ pub fn App.hear(mut a: dots.view.App, move msg: dots.view.Msg) {
         .CopyInvite => { if a.online.state.room is .Some(r) { a.copying = .Some(invitation(a.place, r.code)) } }
         .PickTheme(i) => a.settings.send(dots.settings.Event.ThemePicked(match i { 0 => .System, 1 => .Light, _ => .Dark }), dots.settings.reduce)
         .PickEffects(i) => a.settings.send(dots.settings.Event.EffectsPicked(match i { 0 => .System, 1 => .Full, _ => .Calm }), dots.settings.reduce)
+        .PickLanguage(i) => a.settings.send(dots.settings.Event.LanguagePicked(if i == 0 { .None } else { .Some(dots.l10n.ALL[std.num.min<u64>(i - 1, 6)]) }), dots.settings.reduce)
         // Whatever is pressed on the sheet.
         other => {
             let playing = a.page == .Match
@@ -337,7 +346,7 @@ fn App.start_bots(mut a: dots.view.App) {
     let names: Vec<str> = [a.me()]
     let seats: [dots.match.Seat; 4] = [.Human, .Human, .Human, .Human]
     for i in 0..a.setup.bots {
-        names.push(if a.setup.bots == 1 { "Бот" } else { "Бот ${i + 1}" })
+        names.push(if a.setup.bots == 1 { a.tr(.Bot) } else { a.fill(.BotN, "${i + 1}") })
         seats[i + 1] = .Bot(match a.setup.levels[i] { 0 => .Easy, 1 => .Medium, _ => .Hard })
     }
     a.deal = .Some(dots.match.Table { sheet: sheet_at(a.setup.sheet), names, seats })
@@ -347,13 +356,13 @@ fn App.start_bots(mut a: dots.view.App) {
 fn App.offer(mut a: dots.view.App) {
     if a.screen.play.is_online() {
         a.net(.Offered)
-        a.say("Пропозицію надіслано. Чекаємо на відповідь.")
+        a.say(a.tr(.OfferSent))
         a.go(.Match)
         return
     }
     a.screen.tell(.Offered)
     if a.screen.is_over() { a.go(.Result); a.seen = true; return }
-    if a.screen.play.refused is .Some(seat) { a.say("${a.screen.play.names[seat]} не погоджується. Партія триває.") }
+    if a.screen.play.refused is .Some(seat) { a.say(a.fill(.Refuses, a.screen.play.names[seat])) }
     a.go(.Match)
 }
 
@@ -368,7 +377,7 @@ fn App.give_up(mut a: dots.view.App) {
     let .Some(seat) = a.screen.play.speaker() else { return }
     a.screen.tell(.Surrendered(seat))
     if a.screen.is_over() { a.seen = true; a.go(.Result); return }
-    a.say("${a.screen.play.names[seat]} виходить із партії. Решта грає далі.")
+    a.say(a.fill(.LeavesMatch, a.screen.play.names[seat]))
     a.go(.Match)
 }
 
@@ -438,12 +447,12 @@ fn App.follow(mut a: dots.view.App, dt: f32) {
     // A room also goes away when its match starts, and the match is known only a moment later.
     a.roomless = if a.page == .Room && a.online.state.room.is_none() && a.online.state.live.is_none() && !a.online.state.is_busy() { a.roomless + dt } else { 0.0 }
     if a.roomless > ROOM_GONE {
-        a.say("Кімнату закрито.")
+        a.say(a.tr(.RoomClosed))
         a.go(.Friends)
         return
     }
     let invites = a.online.state.invites.len()
-    if invites > a.known_invites && a.page == .Menu { a.say("${a.online.state.invites[0].from} запрошує до своєї кімнати.") }
+    if invites > a.known_invites && a.page == .Menu { a.say(a.fill(.InvitesToRoom, a.online.state.invites[0].from)) }
     a.known_invites = invites
     a.follow_match()
 }
@@ -495,6 +504,7 @@ fn event_of(step: dots.online.Step) -> dots.match.Event {
 /// Advances everything by `dt` seconds.
 pub fn App.frame(mut a: dots.view.App, dt: f32) {
     a.screen.dark = a.dark()
+    a.screen.lang = a.lang()
     a.screen.calm = a.calm()
     a.since += dt
     a.toast_left = std.num.max<f32>(a.toast_left - dt, 0.0)

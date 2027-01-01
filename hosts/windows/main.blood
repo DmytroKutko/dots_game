@@ -3,7 +3,7 @@
 /// `--headless-render FILE --frames N` is understood by the UI library and draws into a picture instead;
 /// together with `--scene NAME` it shows a prepared match, the same on every run. `--size 360x640`,
 /// `--touch` and `--offer` show how a phone or a tablet lays it out. `--profile NAME` keeps settings in
-/// another folder, so that two players can sit at one computer.
+/// another folder, so that two players can sit at one computer. `--language de` pretends that Windows speaks it.
 namespace dots.windows
 
 /// Small parts of Windows that `ui` links but does not wrap.
@@ -12,6 +12,8 @@ extern service Desktop {
     fn appearance(mut words: [u32]) -> u32 = "blood_win_system_appearance"
     fn hwnd_of(host: u64) -> u64 = "blood_win_hwnd_for_host"
     fn is_iconic(hwnd: u64) -> i32 = "IsIconic"
+    /// The lowest ten bits are the language, the rest its country.
+    fn speaks() -> u16 = "GetUserDefaultUILanguage"
 }
 
 const WIDTH: f32 = 1280.0
@@ -40,6 +42,7 @@ fn run() -> u8 needs { ui.WindowHost, Desktop, Net, std.sys.Env, std.sys.Stdio, 
             a.screen.h = found.1
         }
     }
+    dots.bridge.give(mut a, "language\n${after(args, "--language") ?? (if scripted { "uk" } else { tongue() })}")
     a.system_calm = has(args, "--calm")
     a.system_dark = if scripted { has(args, "--dark") } else { system_dark() }
     // Pictures always look the same, so they neither read settings nor talk to a server.
@@ -58,7 +61,7 @@ fn run() -> u8 needs { ui.WindowHost, Desktop, Net, std.sys.Env, std.sys.Stdio, 
     if has(args, "--offer") { a.screen.offered = .Some(a.screen.play.game.position.sheet.at(8, 8)) }
     a.frame(0.0)
 
-    let window = ui.Window.open(a.screen.w, a.screen.h, "Крапки", theme(a.dark()), ui.SurfaceMode.Standard {})
+    let window = ui.Window.open(a.screen.w, a.screen.h, a.title(), theme(a.dark()), ui.SurfaceMode.Standard {})
     if !window.is_open() { return 2 }
     let _ = window.set_min_size(MIN_W, MIN_H)
     load_fonts(mut window)
@@ -138,6 +141,11 @@ fn theme(dark: bool) -> ui.tokens.Theme { if dark { .Dark } else { .Light } }
 fn system_dark() -> bool needs { Desktop } {
     let words: [u32; 10] = [0u32; 10]
     Desktop.appearance(mut words) > 0u32 && words[0] & 1u32 == 0u32
+}
+
+/// The language of Windows as a tag. Windows numbers them, see "Language Identifier Constants".
+fn tongue() -> str needs { Desktop } {
+    match Desktop.speaks().to_u32() & 0x3FFu32 { 0x22u32 => "uk", 0x15u32 => "pl", 0x07u32 => "de", 0x0Au32 => "es", 0x0Cu32 => "fr", 0x10u32 => "it", _ => "en" }
 }
 
 /// Where the game itself lies.

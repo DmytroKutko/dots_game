@@ -4,11 +4,12 @@ Read before adding a package, a feature or a port.
 
 ## Packages
 
-Dependencies point inwards: `hosts → bridge → view → match, settings, online → rules, bot → store`.
+Dependencies point inwards: `hosts → bridge → view → match, settings, online → rules, bot → store, l10n`.
 
 * Everything in `packages/` is pure. The manifest says `caps: []`. Add a new package to the list in `scripts/check-boundaries.sh`.
 * `online` is the client of the server as a state machine: it says which request to send and takes the answer, but never opens a connection.
 * `bridge` turns what the game wants from a device (a request, settings to keep) into notes of plain text and back. It owns the shape of the saved settings.
+* `l10n` has every text of the game. A screen never contains one: it asks `a.tr(.Word)`. See [`0013`](../../docs/decisions/0013-languages.md).
 * `hosts` carry the notes: they send requests with the network client of the system and keep the settings. See [`0009`](../../docs/decisions/0009-notes-and-system-network.md).
 * A package's name, folder and namespace match: `packages/settings`, `dots.settings`.
 

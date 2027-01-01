@@ -9,7 +9,7 @@ This file is the single source of truth for all AI coding agents working on the 
 * **Targets:** Windows desktop, web, Android phone and tablet
 * **Modes:** quick match online, room with friends, versus bot, several players on one device
 * **Language:** Blood, pinned in `workspace.blood`. The server shell is TypeScript on Supabase.
-* **UI languages:** Ukrainian is the source; English, Polish, German, Spanish, French and Italian come in stage 4
+* **UI languages:** Ukrainian is the source; English, Polish, German, Spanish, French and Italian, all in `packages/l10n`
 * **Application ID:** `io.github.dkutko.dotsgame`
 * **Status:** stage 2 of 4, see [`docs/plans/stage-2-client.md`](docs/plans/stage-2-client.md)
 

@@ -113,7 +113,7 @@ fn App.sheet(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.P
             .Blank => dots.view.sheet.draw(mut v, "blank", a.blank_sheet, a.blank.game, a.blank.pens, show, w, h)
         }
     }
-    v.describe_image(match what { .Table => "Листок партії", .Demo => "Показова партія", .Blank => "Листок вибраного розміру" })
+    v.describe_image(match what { .Table => a.tr(.SheetOfMatch), .Demo => a.tr(.DemoMatch), .Blank => a.tr(.SheetChosen) })
 }
 
 /// A form on a raised surface.

@@ -14,4 +14,6 @@ namespace dots.settings
     pub wins: u64 = 0
     pub theme: dots.settings.Theme = .System
     pub effects: dots.settings.Effects = .System
+    /// Nothing: the language of the system.
+    pub language: Option<dots.l10n.Lang> = .None
 }

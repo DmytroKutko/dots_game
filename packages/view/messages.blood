@@ -12,6 +12,7 @@ namespace dots.view
     Result
     Rules
     Settings
+    Language
     /// Choosing the name that other players see.
     Nickname
     Search
@@ -75,4 +76,6 @@ namespace dots.view
     // Settings.
     PickTheme(u64)
     PickEffects(u64)
+    /// 0 is the language of the system, then those of `dots.l10n.ALL`.
+    PickLanguage(u64)
 }

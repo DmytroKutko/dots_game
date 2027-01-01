@@ -132,7 +132,7 @@ test "only a player who surrendered reads that they did" {
     dots.match.reduce(mut play, .Placed(5))
     dots.match.reduce(mut play, .RanOut)
     dots.match.reduce(mut play, .Finished)
-    assert reason(play) == "Завершено за згодою гравців"
+    assert reason(play, .Uk) == "Завершено за згодою гравців"
 }
 
 test "online only the player on turn has a clock" {
@@ -180,3 +180,42 @@ test "a room code is never cut" {
         }
     }
 }
+
+test "the chosen language wins over the system's and comes at once" {
+    let a = app()
+    a.system_lang = .De
+    pass(mut a, 0.1)
+    assert a.tr(.Quick) == "Schnelles Spiel" && a.title() == "Punkte"
+    a.hear(.PickLanguage(3))
+    pass(mut a, 0.1)
+    assert a.tr(.Quick) == "Szybka gra"
+    a.hear(.PickLanguage(0))
+    pass(mut a, 0.1)
+    assert a.tr(.Quick) == "Schnelles Spiel"
+}
+
+test "labels have room in every language" {
+    let semi = dots.view.kit.SEMI
+    for l in dots.l10n.ALL {
+        // A third of the narrowest panel, of a phone 360 points wide.
+        for w in [dots.l10n.Word.Easy, .Medium, .Hard, .SystemTheme, .Light, .Dark, .SystemEffects, .FullEffects, .CalmEffects] {
+            assert dots.view.kit.measure(l.say(w), dots.view.kit.font(16.0, semi)) < 102.0
+        }
+        for w in [dots.l10n.Word.WithFriends, .AgainstBots, .OneDevice, .Rules, .Nickname, .Language] {
+            assert dots.view.kit.measure(l.say(w), dots.view.kit.font(19.0, semi)) < 288.0
+        }
+        for w in [dots.l10n.Word.WithFriendsAbout, .AgainstBotsAbout, .OneDeviceAbout, .RulesAbout] {
+            // Measured as semibold; the regular letters of this line are narrower.
+            assert dots.view.kit.measure(l.say(w), dots.view.kit.font(15.0, semi)) < 300.0
+        }
+        for w in [dots.l10n.Word.Play, .Quick, .CreateRoom, .EnterRoom, .FinishMatch, .PlayOn, .FinishNow, .OfferFinish, .GiveUp, .LeaveToMenu, .StayInMatch, .FindNew, .Rematch, .PlayWithBot, .WaitForPlayers, .LeaveRoom, .Save, .Checking] {
+            assert dots.view.kit.measure(l.say(w), dots.view.kit.font(20.0, semi)) < 304.0
+        }
+        // Halves of a panel may become smaller, but not too small to read.
+        for w in [dots.l10n.Word.WithFriendsShort, .YouAreInvited, .AgainstBots, .OneDeviceShort, .Rules, .LookAtSheet, .Menu, .PlayWithBot, .Cancel, .SystemLanguage] {
+            assert label_size_ok(l.say(w))
+        }
+    }
+}
+
+fn label_size_ok(label: str) -> bool { dots.view.kit.label_size(label, 16.0, 142.0) >= 12.0 }
