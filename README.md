@@ -2,10 +2,12 @@
 
 <img src="hosts/web/shell/icon.svg" width="96" alt="">
 
-# Dots
+# Dots Game
 
 **The pen-and-paper classic, alive on every screen.**<br>
 Surround the other dots, take them, and watch your own.
+
+<a href="https://github.com/anomalyco/blood"><img src="docs/media/written-in-blood.png" height="44" alt="Written in Blood"></a>
 
 <a href="https://dmytrokutko.github.io/dots_game/"><img src="docs/media/button-play.png" height="44" alt="Play in the browser"></a>
 <a href="https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk"><img src="docs/media/button-android.png" height="44" alt="Download the APK for Android"></a>
@@ -55,9 +57,9 @@ Everybody plays with everybody: a Windows window, a browser tab and a phone can 
 
 The Windows game has no paid certificate, so Windows may ask before the first start: “More info”, then “Run anyway”.
 
-## Written in Blood
+## How it is built
 
-The whole game, from the rules to the last splash of ink, is written in [Blood](https://github.com/anomalyco/blood): one language and one codebase for all three platforms. Only thin shells speak to the system, with a little JavaScript in the browser, Java on Android, C on Windows and TypeScript on the server.
+The game is written in [Blood](https://github.com/anomalyco/blood), one codebase for Windows, Android and the browser. A little TypeScript connects it to Supabase, which runs the online matches.
 
 ```mermaid
 flowchart LR
@@ -78,8 +80,6 @@ flowchart LR
 - **State changes in one place.** An event goes into a reducer; new state and plain descriptions of the work to do come out. That makes a whole match easy to test.
 - **One set of rules.** The server runs the very same rules, compiled to WebAssembly, and checks every move. A tampered game cannot make a move the rules forbid.
 - **Drawn, not assembled.** Chains, hatching, splashes and transitions are drawn by the game itself on the graphics card.
-
-Curious why something is the way it is? Every important choice and workaround has a short record in [docs/decisions](docs/decisions/).
 
 ## Build it yourself
 
