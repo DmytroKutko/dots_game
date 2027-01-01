@@ -1,0 +1,240 @@
+/// The rules: four small pictures that play themselves, and six short sections under them.
+namespace dots.view
+
+const RULES_GAP: f32 = 32.0
+
+@derive(Copy) struct Article { title: dots.l10n.Word, text: dots.l10n.Word }
+
+const ARTICLES: [Article; 4] = [
+    Article { title: .Rule1, text: .Rule1Text }, Article { title: .Rule2, text: .Rule2Text }
+    Article { title: .Rule3, text: .Rule3Text }, Article { title: .RuleArea, text: .RuleAreaText }
+]
+
+const SECTIONS: [Article; 6] = [
+    Article { title: .Rule4, text: .Rule4Text }, Article { title: .RuleEmpty, text: .RuleEmptyText }, Article { title: .RuleBorder, text: .RuleBorderText }
+    Article { title: .Rule5, text: .Rule5Text }, Article { title: .Rule6, text: .Rule6Text }, Article { title: .RuleControl, text: .RuleControlText }
+]
+
+/// How many pictures and how many sections stand in a row: never three pictures and one.
+fn rules_in_row(wide: f32) -> (u64, u64) { if wide >= 1140.0 { (4, 3) } else if wide >= 560.0 { (2, 2) } else { (1, 1) } }
+
+/// Width of one of `n` equal columns.
+fn rules_column(wide: f32, n: u64) -> f32 { std.f32.floor((wide - RULES_GAP * (n - 1).to_f32()) / n.to_f32()) }
+
+fn rules(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let n = a.plan(0.0, 0.0)
+    let i = a.screen.insets
+    let short = n.shape == .Short
+    // Lines stay readable on very wide windows.
+    let room = a.screen.w - i.left - i.right
+    let least: f32 = if short || a.screen.w < 600.0 { 20.0 } else { PAGE_X }
+    let side = std.num.max<f32>(least, (room - 1728.0) * 0.5)
+    let wide = room - 2.0 * side
+    n.panel = wide
+    let place = if a.back == .Match { a.tr(.Match) } else { a.tr(.Menu) }
+    let (left, right) = (i.left + side, i.right + side)
+    v.stack("rules", ui.Box { h: .Fixed { pt: a.screen.h }, style: v.style(ui.Style { bg: .Some(p.surface) }) }) { mut v =>
+        v.scroll("page", ui.Box { h: .Fixed { pt: a.screen.h } }) { mut v =>
+            v.col("header", ui.Box { gap: 12.0, pad: ui.Insets { left, top: i.top + (if short { 12.0 } else if n.shape == .Wide { PAGE_Y } else { 16.0 }), right, bottom: if short { 12.0 } else { 24.0 } }, style: v.style(ui.Style { bg: .Some(p.bg) }) }) { mut v =>
+                a.top(mut v, p, n, a.tr(.RulesTitle), place, a.tr(.Back))
+                a.head(mut v, p, n, a.tr(.RulesTitle), if n.shape == .Wide { 68.0 } else { n.most })
+            }
+            v.col("main", ui.Box { gap: 36.0, pad: ui.Insets { left, top: if short { 20.0 } else { 32.0 }, right, bottom: i.bottom + 40.0 } }) { mut v =>
+                articles(a, mut v, p, wide)
+                sections(a, mut v, p, wide)
+            }
+        }
+    }
+}
+
+fn articles(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, wide: f32) {
+    let (n, _) = rules_in_row(wide)
+    let w = rules_column(wide, n)
+    let h = std.f32.clamp(std.f32.round(w * 0.565), 160.0, 250.0)
+    v.col("articles", ui.Box { gap: RULES_GAP }) { mut v =>
+        for r in 0..ARTICLES.len / n {
+            v.row_ix(r, ui.Box { gap: RULES_GAP }) { mut v =>
+                for c in 0..n {
+                    let i = r * n + c
+                    let t = a.t(2 + i)
+                    v.col_ix(c, ui.Box { w: .Fixed { pt: w }, gap: 10.0 }) { mut v =>
+                        film(a, mut v, p, i, w, h, t)
+                        rule_words(a, mut v, p, ARTICLES[i], 21.0, w, t)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn sections(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, wide: f32) {
+    let (_, n) = rules_in_row(wide)
+    let w = rules_column(wide, n)
+    v.col("sections", ui.Box { gap: 28.0 }) { mut v =>
+        for r in 0..SECTIONS.len / n {
+            v.row_ix(r, ui.Box { gap: RULES_GAP }) { mut v =>
+                for c in 0..n {
+                    let t = a.t(5 + r + c)
+                    v.col_ix(c, ui.Box { w: .Fixed { pt: w }, gap: 10.0 }) { mut v =>
+                        // The line is drawn from left to right.
+                        v.rect("line", ui.Box { w: .Fixed { pt: std.num.max<f32>(1.0, w * t) }, h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { bg: .Some(p.ink) }) })
+                        rule_words(a, mut v, p, SECTIONS[r * n + c], 19.0, w, t)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn rule_words(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, what: Article, size: f32, w: f32, t: f32) {
+    v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+        dots.view.kit.line(mut v, "name", a.tr(what.title), dots.view.kit.font(size, dots.view.kit.BOLD), 30.0, p.ink, w, t)
+        v.describe_heading()
+        dots.view.kit.para(mut v, "text", a.tr(what.text), 16.0, p.ink, w, t)
+    }
+}
+
+// ---- The pictures ------------------------------------------------------------------------------
+// Each is a short film on 8 by 4 cells: dots drop, chains close, dots are captured, everything stays for a
+// while, then dries up and starts again.
+
+const FILM: f32 = 9.0
+const DRY: f32 = 0.6
+
+/// A dot of a film: column, row, pen.
+@derive(Copy) struct Ink3 { x: f32, y: f32, pen: u64 = 0 }
+
+const CROSSINGS: [Ink3; 5] = [Ink3 { x: 0.0, y: 0.0 }, Ink3 { x: 5.0, y: 1.0, pen: 1 }, Ink3 { x: 3.0, y: 2.0 }, Ink3 { x: 8.0, y: 4.0, pen: 1 }, Ink3 { x: 1.0, y: 3.0 }]
+/// The middle one and its eight neighbours.
+const AROUND: [Ink3; 9] = [
+    Ink3 { x: 4.0, y: 2.0 }, Ink3 { x: 4.0, y: 1.0 }, Ink3 { x: 5.0, y: 1.0 }, Ink3 { x: 5.0, y: 2.0 }, Ink3 { x: 5.0, y: 3.0 }
+    Ink3 { x: 4.0, y: 3.0 }, Ink3 { x: 3.0, y: 3.0 }, Ink3 { x: 3.0, y: 2.0 }, Ink3 { x: 3.0, y: 1.0 }
+]
+/// The captured dots come first, then the chain in the order of its outline.
+const SMALL: [Ink3; 5] = [Ink3 { x: 4.0, y: 2.0 }, Ink3 { x: 4.0, y: 1.0, pen: 1 }, Ink3 { x: 5.0, y: 2.0, pen: 1 }, Ink3 { x: 4.0, y: 3.0, pen: 1 }, Ink3 { x: 3.0, y: 2.0, pen: 1 }]
+const LARGE: [Ink3; 10] = [
+    Ink3 { x: 3.0, y: 2.0 }, Ink3 { x: 4.0, y: 2.0 }, Ink3 { x: 3.0, y: 1.0, pen: 1 }, Ink3 { x: 4.0, y: 1.0, pen: 1 }, Ink3 { x: 5.0, y: 2.0, pen: 1 }
+    Ink3 { x: 6.0, y: 3.0, pen: 1 }, Ink3 { x: 5.0, y: 4.0, pen: 1 }, Ink3 { x: 4.0, y: 3.0, pen: 1 }, Ink3 { x: 3.0, y: 3.0, pen: 1 }, Ink3 { x: 2.0, y: 2.0, pen: 1 }
+]
+
+/// Maps cells onto the canvas: `s` points a cell. `u`: the time of the film. `left` 1..0: how much is still
+/// there while everything dries.
+@derive(Copy) struct Film { x: f32, y: f32, s: f32, u: f32, left: f32, paper: ui.Color }
+
+fn Film.at(f: Film, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(f.x + x * f.s, f.y + y * f.s) }
+
+/// When the film number `i` is `since` seconds into the screen; neighbours are out of step.
+fn film_time(since: f32, i: u64) -> f32 {
+    let from = since - 0.35 - 0.4 * i.to_f32()
+    if from < 0.0 { 0.0 } else { from % FILM }
+}
+
+fn film(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, i: u64, w: f32, h: f32, t: f32) {
+    let s = std.num.min<f32>((w - 4.0) / 9.2, (h - 4.0) / 5.2)
+    // Calm effects show the finished picture.
+    let u = if a.calm() { FILM - DRY } else { film_time(a.since, i) }
+    let f = Film { x: (w - 8.0 * s) * 0.5, y: (h - 4.0 * s) * 0.5, s, u, left: 1.0 - dots.view.motion.ease_in_out((u - FILM + DRY) / DRY), paper: p.paper }
+    v.stack("film", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(p.paper), radius: 8.0, border_w: 2.0, border: .Some(p.ink), opacity: t }) }) { mut v =>
+        v.canvas("c", ui.Size.new(w, h)) { mut c, _ =>
+            let st = ui.canvas.StrokeStyle { width: std.num.max<f32>(1.0, 0.0375 * s), ink: ui.Color.srgb(195u8, 214u8, 234u8, 1.0) }
+            for k in 0..9u64 { c.line(f.at(k.to_f32(), 0.0), f.at(k.to_f32(), 4.0), st) }
+            for k in 0..5u64 { c.line(f.at(0.0, k.to_f32()), f.at(8.0, k.to_f32()), st) }
+            match i {
+                0 => {
+                    c.line(f.at(3.0, 0.0), f.at(3.0, 4.0), ui.canvas.StrokeStyle { width: 0.0625 * s, ink: ui.Color.srgb(233u8, 138u8, 138u8, 1.0) })
+                    for k in 0..CROSSINGS.len { film_dot(mut c, f, CROSSINGS[k], 0.55 * k.to_f32(), 0.0) }
+                }
+                1 => film_links(mut c, f)
+                2 => film_capture(mut c, f, SMALL, 1, 0.55)
+                _ => film_capture(mut c, f, LARGE, 2, 0.36)
+            }
+        }
+    }
+    v.describe_image(a.tr(ARTICLES[i].title))
+}
+
+fn film_pen(width: f32, ink: ui.Color) -> ui.canvas.StrokeStyle { ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND } }
+
+/// A dot that falls at `when` with a ring of ink; `hollow` 0..1 empties it.
+fn film_dot(mut c: ui.canvas.Ctx, f: Film, d: Ink3, when: f32, hollow: f32) {
+    let age = f.u - when
+    if age <= 0.0 || f.left <= 0.0 { return }
+    let ink = dots.view.kit.pen(d.pen)
+    let fall = dots.view.motion.clamp01(age / 0.14)
+    let land = dots.view.motion.ease_back((age - 0.1) / 0.3)
+    let q = f.at(d.x, d.y - 0.55 * (1.0 - fall * fall))
+    let size = 0.5625 * f.s * (0.7 + 0.3 * land) * f.left * (1.0 + 0.3 * std.f32.sin(3.1416 * dots.view.motion.clamp01(hollow)))
+    let ring = dots.view.motion.clamp01((age - 0.14) / 0.45)
+    if ring > 0.0 && ring < 1.0 {
+        c.arc(q, f.s * (0.225 + 0.35 * dots.view.motion.ease_out(ring)), 0.0, 6.28319, ui.canvas.StrokeStyle { width: 0.075 * f.s * (1.0 - ring), ink: ink.with_alpha(0.6 * (1.0 - ring)) })
+    }
+    dots.view.kit.blob(mut c, q.x, q.y, size, ink, d.x * 1.9 + d.y)
+    if hollow > 0.0 { dots.view.kit.blob(mut c, q.x, q.y, size * 0.6 * dots.view.motion.ease_out(hollow), f.paper, d.x * 1.9 + d.y) }
+}
+
+fn link_time(k: u64) -> f32 { if k == 0 { 0.0 } else { 0.2 + 0.36 * k.to_f32() } }
+
+/// Eight neighbours arrive around the first dot and each gets its link.
+fn film_links(mut c: ui.canvas.Ctx, f: Film) {
+    let o = AROUND[0]
+    for k in 1..AROUND.len {
+        let d = AROUND[k]
+        let t = dots.view.motion.ease_in_out((f.u - link_time(k) - 0.16) / 0.25) * f.left
+        if t > 0.0 { c.line(f.at(o.x, o.y), f.at(dots.view.motion.lerp(o.x, d.x, t), dots.view.motion.lerp(o.y, d.y, t)), film_pen(0.1 * f.s, dots.view.kit.pen(0))) }
+    }
+    for k in 0..AROUND.len { film_dot(mut c, f, AROUND[k], link_time(k), 0.0) }
+}
+
+/// The part of the line `x + y = sum` inside the chain, which has no hollows along this direction.
+fn hatch_at(chain: [Ink3], sum: f32) -> Option<(f32, f32)> {
+    let (lo, hi) = (1000.0f32, -1000.0f32)
+    for k in 0..chain.len {
+        let (p, q) = (chain[k], chain[(k + 1) % chain.len])
+        let (a, b) = (p.x + p.y - sum, q.x + q.y - sum)
+        if a * b > 0.0 || a == b { continue }
+        let x = dots.view.motion.lerp(p.x, q.x, a / (a - b))
+        lo = std.num.min<f32>(lo, x)
+        hi = std.num.max<f32>(hi, x)
+    }
+    if hi - lo < 0.1 { .None } else { .Some((lo, hi)) }
+}
+
+/// The first `inside` dots get surrounded by the rest, `pause` seconds apart. The last dot closes the chain:
+/// its line runs around, tint and hatching sweep in, the inner dots turn hollow.
+fn film_capture(mut c: ui.canvas.Ctx, f: Film, all: [Ink3], inside: u64, pause: f32) {
+    let chain = all[inside..all.len]
+    let n = chain.len
+    let closed = f.u - pause * (all.len - 1).to_f32() - 0.2
+    let around = 0.12 * n.to_f32() + 0.2
+    let red = dots.view.kit.pen(1)
+
+    // Two fans around different centres hide each other's seams.
+    let tint = dots.view.motion.ease_out((closed - around * 0.6) / 0.5) * f.left
+    if tint > 0.0 {
+        let ink = ui.Color.over_srgb(f.paper, red, 0.1 * tint)
+        for k in 0..n {
+            let (p, q) = (chain[k], chain[(k + 1) % n])
+            c.tri_solid(f.at(4.2, 2.2), f.at(p.x, p.y), f.at(q.x, q.y), ink, 0u32)
+            c.tri_solid(f.at(4.4, 2.45), f.at(p.x, p.y), f.at(q.x, q.y), ink, 0u32)
+        }
+    }
+    for k in 0..40u64 {
+        let sum = 3.2 + 0.34 * k.to_f32()
+        let .Some((lo, hi)) = hatch_at(chain, sum) else { continue }
+        let t = dots.view.motion.ease_out((closed - around * 0.6 - 0.03 * k.to_f32()) / 0.35) * f.left
+        if t > 0.0 { c.line(f.at(lo, sum - lo), f.at(dots.view.motion.lerp(lo, hi, t), sum - dots.view.motion.lerp(lo, hi, t)), film_pen(0.05 * f.s, ui.Color.over_srgb(f.paper, red, 0.6))) }
+    }
+    // The line starts and ends at the last dot; drying runs after it in the same direction.
+    let head = dots.view.motion.ease_in_out(closed / around) * n.to_f32()
+    let tail = (1.0 - f.left) * n.to_f32()
+    for k in 0..n {
+        let (s0, s1) = (dots.view.motion.clamp01(tail - k.to_f32()), dots.view.motion.clamp01(head - k.to_f32()))
+        if s1 <= s0 { continue }
+        let (p, q) = (chain[(k + n - 1) % n], chain[k])
+        c.line(f.at(dots.view.motion.lerp(p.x, q.x, s0), dots.view.motion.lerp(p.y, q.y, s0)), f.at(dots.view.motion.lerp(p.x, q.x, s1), dots.view.motion.lerp(p.y, q.y, s1)), film_pen(0.125 * f.s, red))
+    }
+    for k in 0..all.len {
+        let hollow = if k < inside { dots.view.motion.clamp01((closed - around - 0.18 * k.to_f32()) / 0.35) } else { 0.0 }
+        film_dot(mut c, f, all[k], pause * k.to_f32(), hollow)
+    }
+}

@@ -94,6 +94,7 @@ namespace dots.l10n
     Rematch
     LookAtSheet
     YouGaveUp
+    YourTimeUp
     Agreed
     OthersLeft
     OpponentLeft
@@ -118,6 +119,14 @@ namespace dots.l10n
     Rule5Text
     Rule6
     Rule6Text
+    RuleArea
+    RuleAreaText
+    RuleEmpty
+    RuleEmptyText
+    RuleBorder
+    RuleBorderText
+    RuleControl
+    RuleControlText
     // Settings.
     Settings
     Theme

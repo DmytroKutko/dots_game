@@ -44,6 +44,8 @@ namespace dots.view
     Go(dots.view.Page)
     /// Escape, the system's Back, and the button in the corner.
     Back
+    /// Opens the page of the project in a browser.
+    OpenProject
     // Before a match.
     PickSheet(u64)
     PickCount(u64)

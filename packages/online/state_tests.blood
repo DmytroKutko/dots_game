@@ -127,7 +127,13 @@ test "when the time is over the game tells the server" {
     let late = MATCH.replace("\"now\":1000", "\"now\":61000")
     for _ in 0..6u64 {
         t.pass(1.3)
-        if t.last().body.contains("timeout") { return }
+        if t.last().body.contains("timeout") {
+            // The end comes together with what led to it.
+            t.answer(200, r#"{"status":"accepted","version":2,"now":62000,"state":{"turn":1,"turn_ends":0,"scores":[0,0],"standing":["playing","out_of_time"],"offer":null,"ending":"last_standing","winners":[0]}}"#)
+            let .Some(m) = t.s.live else { assert false; return }
+            assert m.ending == .LastStanding && m.steps.len() == 2 && m.steps[1].what == .Timeout
+            return
+        }
         t.answer(200, late)
     }
     assert false

@@ -211,6 +211,7 @@ test "labels have room in every language" {
         for w in [dots.l10n.Word.Play, .Quick, .CreateRoom, .EnterRoom, .FinishMatch, .PlayOn, .FinishNow, .OfferFinish, .GiveUp, .LeaveToMenu, .StayInMatch, .FindNew, .Rematch, .PlayWithBot, .WaitForPlayers, .LeaveRoom, .Save, .Checking] {
             assert dots.view.kit.measure(l.say(w), dots.view.kit.font(20.0, semi)) < 304.0
         }
+        for what in ARTICLES { assert dots.view.kit.measure(l.say(what.title), dots.view.kit.font(21.0, dots.view.kit.BOLD)) < rules_column(1140.0, 4) }
         // Halves of a panel may become smaller, but not too small to read.
         for w in [dots.l10n.Word.WithFriendsShort, .YouAreInvited, .AgainstBots, .OneDeviceShort, .Rules, .LookAtSheet, .Menu, .PlayWithBot, .Cancel, .SystemLanguage] {
             assert label_size_ok(l.say(w))
@@ -219,3 +220,49 @@ test "labels have room in every language" {
 }
 
 fn label_size_ok(label: str) -> bool { dots.view.kit.label_size(label, 16.0, 142.0) >= 12.0 }
+
+test "a name that is already kept can be changed" {
+    let a = app()
+    a.settings.state.settings.name = "Оля"
+    a.page = .Settings
+    a.hear(.Go(.Nickname))
+    settle(mut a)
+    // The server knows the same name and is idle.
+    a.online = dots.store.Store.new(dots.online.State.new())
+    a.online.state.account = .Ready
+    a.online.state.name = "Оля"
+    pass(mut a, 2.0)
+    assert a.page == .Nickname && a.nick == "Оля"
+    a.hear(.KeepNick)
+    settle(mut a)
+    assert a.page == .Settings
+}
+
+test "the rules never leave one picture alone in a row" {
+    for wide in [320.0f32, 353.0, 559.0, 560.0, 750.0, 1139.0, 1140.0, 1728.0] {
+        let (pictures, words) = rules_in_row(wide)
+        assert ARTICLES.len % pictures == 0 && SECTIONS.len % words == 0
+        assert rules_column(wide, pictures) >= 250.0
+    }
+}
+
+test "hatching stays inside the chain" {
+    assert hatch_at(SMALL[1..5], 6.0) is .Some((lo, hi)) && std.f32.abs(lo - 3.5) < 0.01 && std.f32.abs(hi - 4.5) < 0.01
+    assert hatch_at(SMALL[1..5], 7.5).is_none()
+}
+
+test "a film starts again" {
+    assert film_time(0.0, 3) == 0.0
+    assert std.f32.abs(film_time(FILM + 1.35, 0) - 1.0) < 0.01
+}
+
+test "who ran out of time reads that, and the other one that the opponent has left" {
+    for mine in 0..2u64 {
+        let seats: [dots.match.Seat; 4] = [.Away, .Away, .Away, .Away]
+        seats[mine] = .Human
+        let play = dots.match.State.seated(dots.match.Table { sheet: dots.rules.Sheet.small(), names: ["А", "Б"], seats }, 1)
+        let late = play.game.turn
+        dots.match.reduce(mut play, .RanOut)
+        assert reason(play, .Uk) == (if mine == late { "Твій час вийшов" } else { "Суперник вибув" })
+    }
+}

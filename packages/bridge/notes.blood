@@ -6,11 +6,13 @@
 ///   ask     id, path, token, body    send POST with JSON to the server
 ///   keep    settings                 keep this text on the device
 ///   copy    text                     put it on the clipboard
+///   open    address                  show this page in a browser
 /// To the game:
 ///   answer  id, status, body         status 0 means that there was no answer
 ///   kept    settings                 what was kept the last time, once, at the start
 ///   language tag                     what the system speaks, such as "uk" or "de-AT"
 ///   place   address                  where the game opens in a browser, for links to rooms
+///   opens                            the host can show pages, so the game may offer links
 ///   room    code                     a link to this room opened the game
 ///   copied  1 or 0                   whether the text is on the clipboard
 namespace dots.bridge
@@ -23,6 +25,7 @@ pub fn take(mut a: dots.view.App) -> Vec<str> {
     }
     for r in move std.mem.replace(mut a.requests, []) { out.push("ask\n${r.id}\n${r.path}\n${r.token}\n${r.body}") }
     if move std.mem.replace(mut a.copying, .None) is .Some(text) { out.push("copy\n$text") }
+    if move std.mem.replace(mut a.opening, .None) is .Some(address) { out.push("open\n$address") }
     move out
 }
 
@@ -34,6 +37,7 @@ pub fn give(mut a: dots.view.App, note: str) {
         // English is for everybody whose language the game does not know.
         "language" => { a.system_lang = dots.l10n.of_tag(rest) ?? .En }
         "place" => { a.place = rest }
+        "opens" => { a.can_open = true }
         "room" => a.called(rest)
         "copied" => a.copied(rest == "1")
         "answer" => {

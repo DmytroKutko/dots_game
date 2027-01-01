@@ -4,7 +4,8 @@ const PATIENCE = 12000
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
-export async function openNotes({ exports: e, handle }) {
+/** `named(language, title)` hears in which language the game speaks now and what it is called there. */
+export async function openNotes({ exports: e, handle }, named) {
   const server = await fetch('server.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({}))
   // Two players in two tabs of one browser: `?player=2` gives a tab its own account.
   const player = new URLSearchParams(location.search).get('player') ?? ''
@@ -58,6 +59,7 @@ export async function openNotes({ exports: e, handle }) {
     start() {
       give(`language\n${navigator.language}`)
       give(`place\n${location.origin}${location.pathname}`)
+      give('opens')
       let kept = null
       try { kept = localStorage.getItem(key) } catch { /* a private window may refuse */ }
       if (kept) give(`kept\n${kept}`)
@@ -69,6 +71,8 @@ export async function openNotes({ exports: e, handle }) {
       for (let note = take(); note; note = take()) {
         const [kind, ...rest] = note.split('\n')
         if (kind === 'ask') ask(rest[0], rest[1], rest[2], rest.slice(3).join('\n'))
+        if (kind === 'title') named(rest[0], rest[1])
+        if (kind === 'open') window.open(rest[0], '_blank', 'noopener')
         if (kind === 'copy') copy(rest.join('\n'))
         if (kind === 'keep') {
           try { localStorage.setItem(key, rest.join('\n')) } catch { /* the choice holds until the page closes */ }

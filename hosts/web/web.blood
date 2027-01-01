@@ -8,6 +8,8 @@ struct Page {
     last_ns: u64 = 0
     /// Notes for the page, oldest first.
     notes: Vec<str> = []
+    /// The language in which the page has its title, as a tag.
+    titled: str = ""
 }
 
 /// Our own events beside those of `ui`. `HOST_START`: `a` is a random number; `HOST_THEME`: `a` is 1 for dark.
@@ -88,6 +90,11 @@ fn Page.advance(mut s: dots.web.Page, now_ns: u64) {
     s.surface.win.prefer(if s.app.calm() { .Reduced } else { .Full })
     s.app.screen.touch.follow(s.surface.win)
     for note in move dots.bridge.take(mut s.app) { s.notes.push(move note) }
+    let tag = s.app.lang().code()
+    if s.titled != tag {
+        s.notes.push("title\n$tag\n${s.app.title()}")
+        s.titled = move tag
+    }
 }
 
 /// Notes between the game and the page, see `dots.bridge`. Returns the size of the oldest note, 0 when there

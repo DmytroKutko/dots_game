@@ -27,6 +27,6 @@ Add a line here when something costs you time.
 Only at the start of a stage, on its own branch:
 
 1. Install the release and read its `UPGRADE.md`.
-2. Change `toolchain` in `workspace.blood` and run `blood pkg update`.
+2. Change `toolchain` in `workspace.blood` and run `blood pkg update`. Change the version in the README as well: in the text and on the button, `docs/media/written-in-blood.png`.
 3. Run `./scripts/verify.sh` and compare frames.
 4. Record what broke in the pull request, and here if it may bite again.
