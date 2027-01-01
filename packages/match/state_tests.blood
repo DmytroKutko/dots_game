@@ -1,0 +1,59 @@
+namespace dots.match
+
+fn two() -> dots.match.State { State.new(dots.rules.Sheet.small(), ["Оля", "Ігор"], 1) }
+
+test "players take turns" {
+    let s = two()
+    reduce(mut s, .Placed(5))
+    assert s.game.turn == 1
+    reduce(mut s, .Placed(6))
+    assert s.game.turn == 0
+    assert s.game.moves == [5, 6]
+}
+
+test "a dot on a taken point changes nothing" {
+    let s = two()
+    reduce(mut s, .Placed(5))
+    reduce(mut s, .Placed(5))
+    assert s.game.moves == [5]
+    assert s.game.turn == 1
+    assert !s.may_place(5) && s.may_place(6)
+}
+
+test "nobody places dots after the match is finished" {
+    let s = two()
+    reduce(mut s, .Placed(5))
+    reduce(mut s, .Finished)
+    assert s.game.ending == .Some(.Agreed)
+    reduce(mut s, .Placed(6))
+    assert s.game.moves == [5]
+    assert !s.may_place(6)
+}
+
+test "a repeated match keeps the players and the sheet" {
+    let s = State.new(dots.rules.Sheet.large(), ["а", "б", "в"], 1)
+    reduce(mut s, .Placed(5))
+    reduce(mut s, .Finished)
+    reduce(mut s, .Repeated { seed: 2 })
+    assert s.game.moves.len() == 0 && s.game.ending.is_none() && s.game.players == 3
+    assert s.game.position.sheet == dots.rules.Sheet.large()
+    assert s.names == ["а", "б", "в"]
+}
+
+test "every player has a pen of their own and every pen can come first" {
+    let first: [bool; 4] = [false; 4]
+    for seed in 0..64u64 {
+        let pens = shuffled(seed)
+        let seen: [bool; 4] = [false; 4]
+        for p in pens { seen[p] = true }
+        assert seen == [true; 4]
+        first[pens[0]] = true
+    }
+    assert first == [true; 4]
+}
+
+test "a match for one player does not start" {
+    let s = two()
+    reduce(mut s, .Started { sheet: dots.rules.Sheet.small(), names: ["Оля"], seed: 1 })
+    assert s.names.len() == 2
+}
