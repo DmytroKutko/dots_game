@@ -1,0 +1,20 @@
+/// One-way state management: an event goes in, the state changes in one place, effects come out.
+namespace dots.store
+
+/// The state of one feature and the effects nobody has run yet.
+pub struct Store<S, F> {
+    pub state: S
+    priv pending: Vec<F>
+}
+
+pub fn Store.new<S, F>(move state: S) -> dots.store.Store<S, F> { Store { state, pending: [] } }
+
+/// Passes an event to the feature's reducer and queues the effects it asks for, in order.
+pub fn Store.send<S, E, F>(mut s: dots.store.Store<S, F>, move event: E, reduce: (mut S, move E) -> Vec<F>) {
+    for effect in move reduce(mut s.state, move event) { s.pending.push(move effect) }
+}
+
+/// Hands the queued effects to the host and empties the queue, so none runs twice.
+pub fn Store.take<S, F: std.Storable>(mut s: dots.store.Store<S, F>) -> Vec<F> {
+    std.mem.replace(mut s.pending, [])
+}

@@ -1,0 +1,23 @@
+namespace dots.store
+
+@derive(Copy, Eq, Show) enum Beep { Short, Long }
+
+fn count(mut n: u64, move by: u64) -> Vec<dots.store.Beep> {
+    n += by
+    if by > 1 { [.Short, .Long] } else { [] }
+}
+
+test "an event changes the state and queues effects in order" {
+    let s: Store<u64, Beep> = Store.new(1)
+    s.send(2, count)
+    s.send(1, count)
+    assert s.state == 4
+    assert s.take() == [Beep.Short, Beep.Long]
+}
+
+test "effects are handed out once" {
+    let s: Store<u64, Beep> = Store.new(0)
+    s.send(5, count)
+    let _ = s.take()
+    assert s.take().len() == 0
+}
