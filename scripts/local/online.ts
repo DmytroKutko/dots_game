@@ -55,6 +55,21 @@ async function playOut(
       i === 0 || c.seat !== all[i - 1].seat
     ),
   );
+  // A player who misses the own turn loses by time and the match goes on, so look for it.
+  const lost = first.state.standing.filter((s: string) => s === "out_of_time");
+  const silent = habits.filter((h) => h.silentFrom !== undefined);
+  check(
+    `${what}: nobody runs out of time by mistake`,
+    lost.length === silent.length,
+    first.state.standing,
+  );
+  const waits = first.commands.map((c, i, all) => ({
+    version: i + 1,
+    kind: c.kind,
+    seat: c.seat,
+    ms: c.t - (all[i - 1]?.t ?? 0),
+  })).sort((a, b) => b.ms - a.ms);
+  console.log(`${what}: longest waits`, JSON.stringify(waits.slice(0, 4)));
   const times = computers.flatMap((c) => c.counts.times).sort((a, b) => a - b);
   const sum = (key: "stale" | "caughtUp" | "drops") =>
     computers.reduce((n, c) => n + c.counts[key], 0);
