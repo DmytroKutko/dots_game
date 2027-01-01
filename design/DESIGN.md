@@ -64,4 +64,6 @@ Reference sizes: web 1440×900, tablet 834×1194, phone 390×844. The host lobby
 | `rules` | Rules |
 | `settings` | Theme choice |
 
+The turn time choice in `host_lobby` is out of date: every online turn has 60 seconds, so leave that control out.
+
 Not designed yet: active search, guest lobby, bot and one-device matches without the timer, reconnecting, sign-in and profile. Names, scores and the room code are sample data.

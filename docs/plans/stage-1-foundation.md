@@ -104,7 +104,7 @@ Packages `dots.match` (pure) and `dots.view`, host `hosts/windows`.
 
 - [ ] `hosts/android`: `cdylib` for `android-arm64`, Activity with `BloodView`, fonts as assets, Gradle build, saved match on `blood_android_snapshot`.
 - [ ] Two-step placing by touch, pinch and drag.
-- [ ] Measure on the owner's phone. Write the result into `docs/decisions/0006-android-host.md`.
+- [ ] Measure on the owner's Poco X8 Pro Max over USB. Write the result into `docs/decisions/0006-android-host.md`.
 
 ## Branch `feature/07-server-rules`
 
