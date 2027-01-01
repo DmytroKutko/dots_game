@@ -17,7 +17,7 @@ Modern stationery: a quiet neutral frame around a white sheet of squared paper, 
 
 Default theme: system. The Settings screen switches between System, Light and Dark.
 
-## Board (same in both themes)
+## Sheet (same in both themes)
 
 | Element | Value |
 | --- | --- |
@@ -47,8 +47,8 @@ Default theme: system. The Settings screen switches between System, Light and Da
 
 Reference sizes: web 1440×900, tablet 834×1194, phone 390×844. The host lobby and rules are taller and scroll.
 
-* **Web:** controls in a left panel, board or form on the right. During play the players are on top and the board fills the width.
-* **Tablet and phone:** controls stack around the board. During play a minimap shows the visible part, and the confirm bar stays at the bottom.
+* **Web:** controls in a left panel, sheet or form on the right. During play the players are on top and the sheet fills the width.
+* **Tablet and phone:** controls stack around the sheet. During play a minimap shows the visible part, and the confirm bar stays at the bottom.
 
 ## Screens
 
@@ -56,8 +56,8 @@ Reference sizes: web 1440×900, tablet 834×1194, phone 390×844. The host lobby
 | --- | --- |
 | `main_menu` | Main menu |
 | `quick_start_not_enough_players` | Quick match, too few players after 30 seconds |
-| `host_lobby` | Friends room for the host: invites, board size, turn time |
-| `local_setup` | One device: number of players, names, board size |
+| `host_lobby` | Friends room for the host: invites, sheet size, turn time |
+| `local_setup` | One device: number of players, names, sheet size |
 | `game_2_players`, `game_4_players` | Match in progress (online, with timer) |
 | `finish_match` | Offer to finish or surrender |
 | `match_result` | Final score |

@@ -1,6 +1,6 @@
 # Stage 1: Foundation. Implementation Plan
 
-**Goal:** a repository with working architecture, rules and bot, and one live animated board on Windows, in a browser and on an Android phone.
+**Goal:** a repository with working architecture, rules and bot, and one live animated sheet on Windows, in a browser and on an Android phone.
 
 **Architecture:** layers are packages and the compiler guards their boundaries. Every feature has state, events, a pure reducer, effects and ports; hosts wire layers with `provide`.
 
@@ -12,7 +12,7 @@
 
 - Blood is pinned to `0.0.30` in `workspace.blood`. Blood's own packages lock to the same tag.
 - Packages `store`, `rules`, `bot`, `settings`, `match` are pure: `caps: []`, no host services, no `ui`.
-- No texts in screens: from stage 2 they come from `l10n`. Until then a board has no texts.
+- No texts in screens: from stage 2 they come from `l10n`. Until then a sheet has no texts.
 - Fields are 16×12, 24×16 and 32×24 intersections; 2–4 players.
 - The sheet is white in both themes; pen colours are those of `design/DESIGN.md`.
 - One feature branch per section below, several commits each, pull request into `develop`.
@@ -22,9 +22,9 @@
 
 1. Two clicks in one frame: only the first may place a dot.
 2. A move list damaged or out of order on the server: refused with a reason, never a crash.
-3. Window resized or phone rotated during an animation: the board stays usable and nothing is lost.
+3. Window resized or phone rotated during an animation: the sheet stays usable and nothing is lost.
 4. App sent to background on Android and brought back: the match is still there.
-5. Browser without WebGPU: the board still draws through Canvas 2D.
+5. Browser without WebGPU: the sheet still draws through Canvas 2D.
 
 ---
 
@@ -82,15 +82,16 @@ pub fn agrees(m: dots.rules.Match, seat: u64) -> bool
 `work` counts positions, not time, so the package needs no clock and a game is repeatable.
 
 - [ ] Tests: always a legal move; same seed, same match; takes a capture that is one move away; `Medium` closes its own loop when the enemy threatens it (`Hard` too).
+- [ ] Several bots: one `Bot` per seat, each started with its own level. Test: an easy, a medium and a hard bot together with a fourth player finish a match with only legal moves.
 - [ ] Strength: over 40 seeded matches on 16×12 `Hard` beats `Easy` in at least 30. Split by seed ranges and run in parallel.
 
-## Branch `feature/04-board`
+## Branch `feature/04-sheet`
 
 Packages `dots.match` (pure) and `dots.view`, host `hosts/windows`.
 
-- [ ] `dots.match`: `State { game, seats, thinking }`, events `Started`, `Placed(Point)`, `BotMoved(Point)`, `Ticked(u64)`, effect `Think(seat)`, `reduce`. Tests: a click during the bot's turn changes nothing; two clicks in one frame place one dot.
+- [ ] `dots.match`: `enum Seat { Human, Bot(dots.bot.Level) }`, two to four seats with at least one human; `State { game, seats, thinking }`, events `Started`, `Placed(Point)`, `BotMoved(Point)`, `Ticked(u64)`, effect `Think(seat)`, `reduce`. Tests: a click during the bot's turn changes nothing; two clicks in one frame place one dot; three bots of different levels move in turn after the human, each with its own level.
 - [ ] `docs/motion.md`: every animation with duration, easing and its calm version.
-- [ ] `dots.view.board`: paper, grid, dots, hatching, outlines, last move, target; then drop, ink ring, contour drawing, hatching sweep, hollow pop, "+N". Animation state lives in the view and is fed by `Outcome`.
+- [ ] `dots.view.sheet`: paper, grid, dots, hatching, outlines, last move, target; then drop, ink ring, contour drawing, hatching sweep, hollow pop, "+N". Animation state lives in the view and is fed by `Outcome`.
 - [ ] `hosts/windows`: window, loop, `provide` with `SettingsRepository.File`, and `--render FILE --scene NAME --frame N`.
 - [ ] Approved frames in `packages/view/frames/`; `scripts/check-frames.sh` compares them.
 

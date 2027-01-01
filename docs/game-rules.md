@@ -2,12 +2,12 @@
 
 Agreed with the owner on 2026-12-31 and 2027-01-01.
 
-## Board and moves
+## Sheet and moves
 
 1. Players take turns placing one dot of their color on a grid **intersection**, never inside a cell.
 2. Every intersection is playable, including the edges and corners.
 3. The red vertical margin line is decoration only. Dots can go on it and to the left of it.
-4. Board sizes: 16×12, 24×16 (default), 32×24. The designs count these as intersections: 24×16 has 384.
+4. Sheet sizes: 16×12, 24×16 (default), 32×24. The designs count these as intersections: 24×16 has 384.
 5. 2–4 players. Pen colors are assigned at random before the match.
 
 ## Contours and capture
@@ -29,15 +29,15 @@ Agreed with the owner on 2026-12-31 and 2027-01-01.
 
 ## End of the match
 
-* The match ends when the board is full or when all players accept an offer to finish. The highest score wins.
+* The match ends when the sheet is full or when all players accept an offer to finish. The highest score wins.
 * A player can surrender and loses. With more than two players, the others continue. *(Assumption for 3–4 players)*
 * Equal top scores are a draw. *(Assumption)*
 
 ## Modes
 
 * **Quick match:** gathers 2–4 online players. If there are too few after 30 seconds, offer a bot match or keep searching.
-* **Friends:** invite by nickname, room code or link. The host picks board size and turn time.
-* **Bot:** training match.
+* **Friends:** invite by nickname, room code or link. The host picks sheet size and turn time.
+* **Bot:** one player against one, two or three bots. Each bot has its own level, so a match can mix easy, medium and hard.
 * **One device:** 2–4 named players pass the turn around.
 
 ## Controls
@@ -51,7 +51,7 @@ Agreed with the owner on 2026-12-31 and 2027-01-01.
 * After a surrender in a 3–4 player match the dots and score stay, that player's turns no longer come, and they cannot win.
 * A disconnected player may return while the match lasts. The match is not paused.
 * An offer to finish does not stop the clock or the play and expires after 30 seconds. Every other active player must accept; silence is a refusal. A player may repeat an offer only after three more own turns.
-* The bot has three levels.
+* Bots have three levels: easy, medium and hard. The level belongs to each bot, not to the match.
 
 ## Open questions
 

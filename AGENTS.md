@@ -20,7 +20,7 @@ This file is the single source of truth for all AI coding agents working on the 
 | Approved design of the whole project | [`docs/specs/2027-01-01-dots-game-design.md`](docs/specs/2027-01-01-dots-game-design.md) |
 | Game rules and open questions | [`docs/game-rules.md`](docs/game-rules.md) |
 | Why things are done this way | `docs/decisions/` |
-| Colors, type, layout and board drawing | [`design/DESIGN.md`](design/DESIGN.md) |
+| Colors, type, layout and sheet drawing | [`design/DESIGN.md`](design/DESIGN.md) |
 | Final screens: images and standalone HTML | `design/screens/`, `design/html/` |
 
 ## 3. Core Rules
@@ -30,7 +30,7 @@ This file is the single source of truth for all AI coding agents working on the 
 3. **Keep the boundaries.** Dependencies point inwards. Pure packages have `caps: []` and never ask for host services. Hosts hold no logic.
 4. **State changes only in reducers.** The outside world is reached only through ports.
 5. **Write down workarounds.** Every workaround and every important choice gets a record in `docs/decisions/`.
-6. **Support both themes from the start.** Take colors from theme tokens. The board is white in both themes; player colors do not change.
+6. **Support both themes from the start.** Take colors from theme tokens. The sheet is white in both themes; player colors do not change.
 7. **Design files are the reference, not production code.** Do not ship the HTML from `design/html/`.
 8. **Protect secrets.** Never commit `.env*` files (except `*.example` templates), keys or tokens.
 9. **Git:** never commit to `main` or `develop` directly.
@@ -44,7 +44,7 @@ Read the matching file before starting work in that area.
 | Packages, state management, dependency injection, errors | [`skills/project/architecture.md`](skills/project/architecture.md) |
 | Blood: commands, style, traps, upgrades | [`skills/project/blood-language.md`](skills/project/blood-language.md) |
 | Rules engine and bot | [`skills/project/rules-engine.md`](skills/project/rules-engine.md) |
-| Screens, board and animations | [`skills/project/design-and-motion.md`](skills/project/design-and-motion.md) |
+| Screens, sheet and animations | [`skills/project/design-and-motion.md`](skills/project/design-and-motion.md) |
 | Windows, web, Android and server hosts | [`skills/project/hosts.md`](skills/project/hosts.md) |
 | Supabase backend | [`skills/project/supabase-backend.md`](skills/project/supabase-backend.md) |
 | Tests | [`skills/project/testing.md`](skills/project/testing.md) |
