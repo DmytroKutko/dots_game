@@ -13,6 +13,8 @@
 
 **The token.** A scoped token of the Supabase account, for this project only, with the permissions `projects_read`, `database_write`, `database_pooling_config_read`, `edge_functions_read` and `edge_functions_write`. A token without a scope opens every project of the account and must not be used here.
 
+**Without the token.** The variable `SERVER_VERSION` of `production` holds the fingerprint of the server code that was deployed by hand, from `scripts/server-version.sh`. When the token is missing and the fingerprint is still the same, the server is left alone and the rest is published. When the server code has changed, the release stops at the start.
+
 **Order of changes.** People may still have the previous game open while the server is updated. A migration therefore only adds; what the old game uses is removed one release later.
 
 **Price.** GitHub Pages lets a browser keep files for ten minutes, so a release reaches everybody a little later.
