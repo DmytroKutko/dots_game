@@ -1,0 +1,88 @@
+/// How a bot thinks: legal, repeatable, in small steps.
+namespace dots.bot
+
+@timeout(ms: 120000)
+test "bots of different levels play whole legal matches" {
+    let _ = play_out(dots.rules.Sheet.small(), [.Hard, .Medium], 1)?
+    let _ = play_out(dots.rules.Sheet.small(), [.Medium, .Hard, .Easy], 2)?
+    let _ = play_out(dots.rules.Sheet.small(), [.Easy, .Medium, .Easy, .Medium], 3)?
+}
+
+@timeout(ms: 120000)
+test "bots play whole legal matches on the large sheet" {
+    let _ = play_out(dots.rules.Sheet.large(), [.Easy, .Medium, .Easy], 4)?
+}
+
+@timeout(ms: 120000)
+test "the scratch board captures like the real rules" {
+    let losses: u64 = 0
+    let gains: u64 = 0
+    for seed in 0..6u64 {
+        let players = 2 + seed % 3
+        let m = dots.rules.Match.new(dots.rules.Sheet.small(), players)
+        let bot = Bot.new(seed)
+        let scratch = Scratch.new()
+        while m.ending.is_none() {
+            // Random dots in half of the matches, sensible ones in the other half.
+            let at = bot.roll(192)
+            while !m.position.is_free(at) { at = (at + 1) % 192 }
+            if seed % 2 == 0 { at = think(mut bot, m, .Easy) }
+            let seat = m.turn
+            let old = m.scores
+            scratch.load(m, seat)
+            let made = scratch.play(seat, scratch.cell_of(m.position.sheet, at))
+            let _ = m.apply(seat, .Place(at))?
+            let lost = false
+            for s in 0..players { if s != seat && m.scores[s] > old[s] { lost = true } }
+            let won = m.scores[seat] - old[seat]
+            assert (made < 0) == lost
+            assert lost || made == won.to_i64() * DOT
+            if lost { losses += 1 }
+            if won > 0 { gains += 1 }
+            let fresh = Scratch.new()
+            fresh.load(m, seat)
+            for i in 0..fresh.cell.len() {
+                assert scratch.cell[i] & WALL == fresh.cell[i] & WALL
+                // An empty loop leaning on a new territory closes with it; the scratch board leaves it open.
+                assert scratch.cell[i] & FREE != 0u8 || fresh.cell[i] & FREE == 0u8
+            }
+        }
+    }
+    // The matches did contain both kinds of capture.
+    assert gains > 0 && losses > 0
+}
+
+test "how thinking is cut into steps does not change the move" (seed: u64) {
+    let m = replay(play_out(dots.rules.Sheet.small(), [.Easy, .Easy], seed)?, 40)?
+    for level in [Level.Easy, Level.Medium, Level.Hard] {
+        let slow = Bot.new(seed)
+        let fast = Bot.new(seed)
+        fast.start(m, level)
+        assert fast.step(m, 1000000) == Option.Some(think(mut slow, m, level))
+    }
+}
+
+test "one free point left, then none" {
+    let full = play_out(dots.rules.Sheet.small(), [.Easy, .Easy], 21)?
+    let n = full.moves.len()
+    let before = replay(full, n - 1)?
+    for level in [Level.Easy, Level.Medium, Level.Hard] {
+        let b = Bot.new(1)
+        assert think(mut b, before, level) == full.moves[n - 1]
+    }
+    let b = Bot.new(1)
+    b.start(full, .Medium)
+    assert b.step(full, 1000).is_none()
+}
+
+test "a changed position restarts the thinking" {
+    let m = dots.rules.Match.new(dots.rules.Sheet.small(), 3)
+    dot(mut m, 0, 7, 6)?
+    let b = Bot.new(3)
+    b.start(m, .Hard)
+    let _ = b.step(m, 1)
+    let _ = m.apply(1, .Surrender)?
+    dot(mut m, 2, 8, 6)?
+    let at = b.step(m, 1000000) ?? std.u64.MAX
+    assert m.position.is_free(at) && b.seat == m.turn
+}

@@ -1,0 +1,98 @@
+/// Captures that are ready, and how an exchange of captures and rescues ends.
+namespace dots.bot
+
+/// Best few captures available to one side, best first.
+struct Hits { n: u64, at: [u64; 4], v: [i64; 4], seat: [u64; 4] }
+struct Scan { mine: Hits, theirs: Hits }
+
+fn Hits.none() -> Hits { Hits { n: 0, at: [0, 0, 0, 0], v: [0, 0, 0, 0], seat: [0, 0, 0, 0] } }
+fn Hits.at(h: Hits, x: u64) -> i64 {
+    for i in 0..h.n { if h.at[i] == x { return h.v[i] } }
+    0
+}
+fn Hits.add(mut h: Hits, x: u64, v: i64, seat: u64) {
+    // The same cell may serve several seats: keep the best.
+    for i in 0..h.n { if h.at[i] == x { if v > h.v[i] { h.v[i] = v; h.seat[i] = seat }; return } }
+    let i = h.n
+    if i == 4 { if v <= h.v[3] { return }; i = 3 } else { h.n += 1 }
+    while i > 0 && h.v[i - 1] < v {
+        h.at[i] = h.at[i - 1]
+        h.v[i] = h.v[i - 1]
+        h.seat[i] = h.seat[i - 1]
+        i -= 1
+    }
+    h.at[i] = x
+    h.v[i] = v
+    h.seat[i] = seat
+}
+
+/// All captures ready to be made, for the hero and for the others. Refreshes groups.
+fn Scratch.scan(mut b: Scratch) -> Scan {
+    b.label()
+    let mine = Hits.none()
+    let theirs = Hits.none()
+    for x in 0..b.cell.len() {
+        if b.cell[x] & FREE == 0u8 { continue }
+        for s in 0..b.players {
+            if !b.alive[s] || !b.closes(s, x) { continue }
+            let v = b.gain(s, x)
+            if v > 0 { mine.add(x, v, s) } else if v < 0 { theirs.add(x, 0 - v, s) }
+        }
+    }
+    Scan { mine, theirs }
+}
+
+/// Next seat that is not the hero, to answer for "the others".
+fn Scratch.rival(b: Scratch) -> u64 {
+    for i in 1..b.players { let s = (b.hero + i) % b.players; if b.alive[s] { return s } }
+    (b.hero + 1) % b.players
+}
+
+/// Settles captures and rescues: the best the side to move (hero or the others) can get, from its own
+/// point of view, looking `depth` moves ahead. `alpha`, `beta` as usual.
+fn Scratch.settle(mut b: Scratch, hero: bool, depth: u64, alpha: i64, beta: i64) -> i64 {
+    let Scan { mine, theirs } = b.scan()
+    if b.nodes > 0 { b.nodes -= 1 }
+    let (own, foe) = if hero { (mine, theirs) } else { (theirs, mine) }
+    if own.n == 0 && foe.n == 0 { return 0 }
+    if depth == 0 || b.nodes == 0 {
+        // One of us moves now; a second separate threat cannot be stopped.
+        let threat = if foe.n > 0 { foe.v[0] } else { 0 }
+        let second = if foe.n > 1 { foe.v[1] } else { 0 }
+        let grab = if own.n > 0 { own.v[0] - threat * 3 / 4 } else { std.i64.MIN }
+        return std.num.max(grab, 0 - second - threat / 5)
+    }
+    let sign: i64 = if hero { 1 } else { -1 }
+    let best = if foe.n > 0 { 0 - foe.v[0] } else { 0 }
+    let low = std.num.max(alpha, best)
+    let mark = b.undo.len()
+    for i in 0..own.n {
+        if low >= beta || i == 3 { break }
+        let v = b.play(own.seat[i], own.at[i]) * sign
+        v -= b.settle(!hero, depth - 1, v - beta, v - low)
+        b.back(mark)
+        best = std.num.max(best, v)
+        low = std.num.max(low, v)
+    }
+    let seat = if hero { b.hero } else { b.rival() }
+    for i in 0..foe.n {
+        if low >= beta || i == 3 { break }
+        if own.at(foe.at[i]) > 0 { continue }
+        let v = b.play(seat, foe.at[i]) * sign
+        v -= b.settle(!hero, depth - 1, v - beta, v - low)
+        b.back(mark)
+        best = std.num.max(best, v)
+        low = std.num.max(low, v)
+    }
+    best
+}
+
+/// Points the hero ends up with after playing `at` and the best answers to it.
+fn Scratch.after(mut b: Scratch, at: u64, depth: u64, blind: bool) -> i64 {
+    let mark = b.undo.len()
+    let v = b.play(b.hero, at)
+    b.nodes = 40
+    if !blind { v -= b.settle(false, depth, -100000, 100000) }
+    b.back(mark)
+    v
+}

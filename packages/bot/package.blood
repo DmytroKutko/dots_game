@@ -1,0 +1,6 @@
+Package {
+    name: "dots.bot"
+    version: "0.1.0"
+    deps: [Dep { name: "dots.rules", caps: [] }]
+    caps: []
+}

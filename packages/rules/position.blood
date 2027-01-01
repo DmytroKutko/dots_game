@@ -11,7 +11,7 @@ pub struct Position {
     /// The dot is part of a territory's border and can no longer be captured.
     pub fixed: Vec<bool>
     /// Per square: whose border runs along one of its diagonals. Nobody else connects across it.
-    priv crossed: Vec<u8>
+    pub crossed: Vec<u8>
     /// Points where a dot may still be placed.
     pub free: u64
 }

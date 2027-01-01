@@ -1,0 +1,98 @@
+/// How many dots are missing for an enclosure: a minimum cut between a group and the edge.
+namespace dots.bot
+
+/// Counts how many more dots `seat` needs to enclose the dots in `stack` (the caller fills it), up to
+/// `most`; more than that returns `most + 1`. When it is possible, `list` is the region to enclose.
+/// This is a minimum cut: each free cell lets one path out to the edge.
+fn Scratch.missing(mut b: Scratch, seat: u64, most: u64) -> u64 {
+    b.list.clear()
+    for x in b.stack { b.list.push(x) }
+    let found: u64 = 0
+    let paths = true
+    while paths && found <= most {
+        paths = b.path_out(seat)
+        if paths { found += 1 }
+    }
+    if found <= most {
+        // What the last, failed walk reached is the enclosed side.
+        b.list.clear()
+        for x in b.stack { if x % 2 == 0 && b.cell[x / 2] & PREY != 0u8 { b.list.push(x / 2) } }
+    }
+    for x in b.dirty {
+        b.used[x] = false
+        for k in 0..4 { b.flow[x * 4 + k] = 0i8 }
+    }
+    b.dirty.clear()
+    found
+}
+
+/// Finds one more independent way out from the dots in `list` and books it. On failure `stack` holds
+/// every state reached.
+fn Scratch.path_out(mut b: Scratch, seat: u64) -> bool {
+    b.tick += 1u32
+    let now = b.tick
+    b.stack.clear()
+    for x in b.list {
+        b.mark[x * 2] = now
+        b.from[x * 2] = std.u64.MAX
+        b.stack.push(x * 2)
+    }
+    // Breadth first: `stack` is the queue and keeps everything reached.
+    let head: u64 = 0
+    while head < b.stack.len() {
+        let s = b.stack[head]
+        head += 1
+        let x = s / 2
+        let gate = b.cell[x] & FREE != 0u8
+        let through = !gate || s % 2 == 1
+        if gate && s % 2 == 0 && !b.used[x] { b.visit(s + 1, s, 4u8, now) }
+        if gate && s % 2 == 1 && b.used[x] { b.visit(s - 1, s, 4u8, now) }
+        for k in 0..4 {
+            let y = b.nb(x, k * 2)
+            let c = b.cell[y]
+            if c == OUT {
+                if !through { continue }
+                b.book(s, x, k)
+                return true
+            }
+            if owns(c, seat) { continue }
+            let back = b.flow[y * 4 + (k + 2) % 4] > 0i8
+            let yg = c & FREE != 0u8
+            // Undo a booked step y -> x, or walk a new one x -> y.
+            if back && (!gate || s % 2 == 0) { b.visit(if yg { y * 2 + 1 } else { y * 2 }, s, k.to_u8(), now) }
+            if through && !(back && yg) { b.visit(y * 2, s, k.to_u8(), now) }
+        }
+    }
+    false
+}
+
+@inline
+fn Scratch.visit(mut b: Scratch, s: u64, from: u64, way: u8, now: u32) {
+    if b.mark[s] == now { return }
+    b.mark[s] = now
+    b.from[s] = from
+    b.way[s] = way
+    b.stack.push(s)
+}
+
+/// Books the way that left the field from cell `x` in direction `k`.
+fn Scratch.book(mut b: Scratch, last: u64, x: u64, k: u64) {
+    b.flow[x * 4 + k] += 1i8
+    b.dirty.push(x)
+    let s = last
+    while b.from[s] != std.u64.MAX {
+        let p = b.from[s]
+        let way = b.way[s].to_u64()
+        let a = p / 2
+        let c = s / 2
+        if way == 4 {
+            b.used[a] = s % 2 == 1
+        } else {
+            b.flow[a * 4 + way] += 1i8
+            b.flow[c * 4 + (way + 2) % 4] -= 1i8
+        }
+        b.dirty.push(a)
+        b.dirty.push(c)
+        s = p
+    }
+}
