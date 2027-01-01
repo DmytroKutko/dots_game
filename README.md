@@ -94,3 +94,7 @@ Online play then needs a server; a local one runs in Docker. [Build and run from
 ## Read more
 
 [Rules](docs/game-rules.md) · [Design of the project](docs/specs/2027-01-01-dots-game-design.md) · [Look of the game](design/DESIGN.md) · [Decisions](docs/decisions/) · [Releases](https://github.com/DmytroKutko/dots_game/releases) · [Instructions for AI agents](AGENTS.md)
+
+## License
+
+[MIT](LICENSE). The font Geologica comes with its own [Open Font License](assets/fonts/OFL.txt).
