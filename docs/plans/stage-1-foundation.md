@@ -88,9 +88,10 @@ pub fn agrees(m: dots.rules.Match, seat: u64) -> bool
 
 ## Branch `feature/05-accounts`
 
-- [ ] Migration: `profiles` with row-level security. Anonymous sign-in; the same account is reused.
-- [ ] Function that sets and changes the name: unique, tidied by the same rule as `dots.settings.tidy`.
-- [ ] Tests: two accounts cannot take one name; nobody reads or writes another profile's private data.
+- [x] Anonymous sign-in; the same account is reused. Accounts with an email are switched off.
+- [x] Migration: `profiles` with only the name, row-level security, no writing for players. A name is unique whatever its capital letters.
+- [x] `supabase/functions/profile` sets and changes the name. It is tidied by `dots.settings.tidy`, compiled to WebAssembly, so the game and the server have one rule.
+- [x] Tests: two accounts cannot take one name, also at the same moment; nobody reads or writes another profile. They run on a local Supabase, in CI too.
 
 ## Branch `feature/06-matches`
 

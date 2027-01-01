@@ -24,6 +24,18 @@ test "a name is one tidy line of at most twenty characters" {
     assert tidy("   ") == ""
 }
 
+test "a name has nothing that cannot be seen" {
+    // Zero width space, right-to-left override, blank Hangul letter, no-break space.
+    assert tidy("О\u{200B}л\u{202E}я\u{3164}") == "Оля"
+    assert tidy("Оля \u{200B}  \u{A0}К") == "Оля К"
+    assert tidy("\u{200B}\u{A0}\u{2800}") == ""
+    assert tidy("абвгґдеєжзиіїйклмно пр") == "абвгґдеєжзиіїйклмно"
+}
+
+test "tidying twice changes nothing" {
+    for name in ["  Оля\n\t ", "a  b   c", "абвгґдеєжзиіїйклмно пр", "Їжак 🙂"] { assert tidy(tidy(name)) == tidy(name) }
+}
+
 test "unreadable settings fall back to the defaults" {
     provide { SettingsRepository.Broken } {
         let s = State { settings: Settings { theme: .Dark } }

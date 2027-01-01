@@ -33,7 +33,7 @@ jobs:
         run: ./scripts/verify.sh
 
   server:
-    name: Judge in WebAssembly and the function
+    name: Server functions and local Supabase
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -53,3 +53,10 @@ jobs:
 
       - name: Check the server
         run: ./scripts/check-server.sh
+
+      # The output holds keys of this throwaway stack, so it is not printed.
+      - name: Start a local Supabase
+        run: npx --yes supabase@3.8.0 start --exclude studio,postgres-meta > /dev/null
+
+      - name: Check the running server
+        run: ./scripts/check-server-local.sh
