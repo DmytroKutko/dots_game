@@ -1,0 +1,24 @@
+/// The levels must really differ.
+namespace dots.bot
+
+fn wins(strong: Level, weak: Level, matches: u64) -> u64 fails { dots.rules.Refusal } {
+    let won: u64 = 0
+    for seed in 0..matches {
+        // They take turns to begin.
+        let side = seed % 2
+        let m = play_out(dots.rules.Sheet.small(), if side == 0 { [strong, weak] } else { [weak, strong] }, 100 + seed)?
+        if m.scores[side] > m.scores[1 - side] { won += 1 }
+    }
+    won
+}
+
+// Measured on 120 matches with fresh seeds in a release build, on 16x12: medium beats easy in about
+// nine of ten, hard beats medium in about two of three. Here is a short guard with fixed seeds.
+@timeout(ms: 120000)
+test "hard beats easy" { assert wins(.Hard, .Easy, 6)? >= 5 }
+
+@timeout(ms: 120000)
+test "medium beats easy" { assert wins(.Medium, .Easy, 20)? >= 13 }
+
+@timeout(ms: 120000)
+test "hard beats medium" { assert wins(.Hard, .Medium, 12)? >= 7 }
