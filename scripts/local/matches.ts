@@ -1,58 +1,23 @@
 // Five players on the local Supabase. Three meet in a room and play a whole recorded match, hearing
 // everything through Realtime; two others wait until one of them runs out of time.
-import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
 import {
   type Answer,
   ask,
   call,
   check,
   finish,
-  open,
   type Player,
   signIn,
   signOut,
-  url,
+  sleep,
+  until,
 } from "./api.ts";
+import { hangUp, listen } from "./realtime.ts";
 
 interface Move {
   seat: number;
   kind: string;
   at?: number;
-}
-
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-async function until(what: string, ready: () => boolean, ms = 5000) {
-  const end = Date.now() + ms;
-  while (!ready() && Date.now() < end) await sleep(20);
-  check(what, ready());
-}
-
-const channels: RealtimeChannel[] = [];
-
-/** Joins a private channel. `heard` collects its events in the order they come. */
-async function listen(player: Player, topic: string) {
-  const client = createClient(url, open, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  await client.realtime.setAuth(player.token);
-  // deno-lint-ignore no-explicit-any
-  const heard: { event: string; payload: any }[] = [];
-  const channel: RealtimeChannel = client.channel(topic, {
-    config: { private: true, presence: { key: player.name } },
-  });
-  channels.push(channel);
-  channel.on("presence", { event: "sync" }, () => {});
-  channel.on("broadcast", { event: "*" }, ({ event, payload }) => {
-    heard.push({ event, payload });
-  });
-  const joined = await new Promise<boolean>((done) => {
-    channel.subscribe((status) => {
-      if (status === "SUBSCRIBED") done(true);
-      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") done(false);
-    });
-  });
-  return { channel, heard, joined };
 }
 
 const room = (player: Player, body: unknown) => ask(player, "rooms", body);
@@ -329,7 +294,7 @@ try {
     outOfTime(players.slice(3)),
   ]);
 } finally {
-  await Promise.all(channels.map((c) => c.unsubscribe()));
+  await hangUp();
   await signOut(players);
 }
 finish("matches");
