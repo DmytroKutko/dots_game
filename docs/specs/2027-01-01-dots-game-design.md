@@ -9,7 +9,7 @@ Build «Крапки» as one cross-platform game in the Blood language: Windows
 ### Goals
 
 1. The same design and **all** animations on all three platforms.
-2. Modes: versus bot, several players on one device, quick online match, online room with friends.
+2. Modes: versus one to three bots, each with its own level, several players on one device, quick online match, online room with friends.
 3. Clean Architecture with explicit state management and dependency injection, and game rules written once for every client and the server.
 4. Serverless backend on Supabase with `dev` and `prod`.
 5. Several interface languages.
@@ -69,7 +69,7 @@ dots_game/
 │   ├── storage/     # Data: files. Implements ports.
 │   ├── online/      # Data: API and Realtime messages. Implements ports (stage 3).
 │   ├── l10n/        # Typed texts and plural forms (stage 2). Pure.
-│   └── view/        # Presentation: board, effects, controls, screens.
+│   └── view/        # Presentation: sheet, effects, controls, screens.
 ├── hosts/           # Composition roots, the only platform-specific code
 │   ├── windows/     # window, files, network
 │   ├── web/         # WASM entry + small JavaScript shell
@@ -138,7 +138,7 @@ All Blood packages are first-party and pinned to the compiler version. Anything 
 
 - Free points inside captured territory are closed for everybody.
 - After surrender in a 3–4 player match the dots and score stay, the turn is skipped, and the player cannot win.
-- The bot has three levels.
+- A match against bots has one to three of them. Each bot has its own level: easy, medium or hard. Two to four players in total, as in every mode.
 
 New for online play:
 
@@ -186,7 +186,7 @@ Each stage is a few `feature/*` branches from `develop`, each with several commi
 2. `AGENTS.md` and `skills/`: architecture, Blood language and its traps, rules engine, design and motion, hosts, Supabase, testing, workflow, Git, code review.
 3. Workspace with package boundaries, state management, dependency injection, rules and bot with tests.
 4. CI: format and lint, all Blood tests, WASM build, and a check that `rules` and `bot` import nothing platform-specific.
-5. **Risk check:** one live board with animations and fonts on Windows, in Chrome and on a real Android phone, plus the rules module answering from a local Edge Function.
+5. **Risk check:** one live sheet with animations and fonts on Windows, in Chrome and on a real Android phone, plus the rules module answering from a local Edge Function.
 
 The phone model is agreed with the owner before this check: it must be arm64 with Android 9 or newer and Vulkan. The tablet layout is checked on a real tablet if there is one, otherwise on an emulator or by size override on the phone.
 
@@ -200,7 +200,7 @@ Done when: the owner has placed dots on all three, and the measured frame rate a
 
 ### Stage 2. The whole game offline
 
-Translation table, `docs/motion.md`, all screens and animations, bot and one-device modes, saved settings, wide, tablet and phone layouts, both themes. Missing designs (bot setup on phone, search, guest room, reconnecting) are made in the existing style and shown to the owner first. Until stage 3, «Швидка гра» starts a bot match, and «Грати з друзями» is hidden.
+Bot setup with the number of bots and a level for each, translation table, `docs/motion.md`, all screens and animations, bot and one-device modes, saved settings, wide, tablet and phone layouts, both themes. Missing designs (bot setup on phone, search, guest room, reconnecting) are made in the existing style and shown to the owner first. Until stage 3, «Швидка гра» starts a bot match, and «Грати з друзями» is hidden.
 
 Done when: every item in `docs/motion.md` is accepted on all three platforms.
 
