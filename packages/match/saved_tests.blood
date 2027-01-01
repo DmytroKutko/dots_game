@@ -1,0 +1,42 @@
+namespace dots.match
+
+fn played() -> dots.match.State {
+    let s = State.new(dots.rules.Sheet.large(), ["Оля", "Ігор", "Ґалаґан"], 7)
+    // The large sheet has points above 255, which take two bytes.
+    for at in [300u64, 301u64, 5u64, 767u64, 0u64] { reduce(mut s, .Placed(at)) }
+    s
+}
+
+test "a saved match opens the same" {
+    let s = played()
+    let .Some(back) = State.open(s.save().view_of()) else { assert false; return }
+    assert back.game.moves == s.game.moves && back.game.turn == s.game.turn
+    assert back.names == s.names && back.pens == s.pens
+    assert back.game.ending.is_none()
+}
+
+test "a finished match stays finished" {
+    let s = played()
+    reduce(mut s, .Finished)
+    let .Some(back) = State.open(s.save().view_of()) else { assert false; return }
+    assert back.game.ending == .Some(.Agreed)
+}
+
+test "damaged bytes open nothing" {
+    let good = played().save()
+    let empty: Vec<u8> = []
+    assert State.open(empty.view_of()).is_none()
+    for cut in 1..good.len() {
+        // Losing whole moves at the end is still a match; anything else must not crash.
+        let _ = State.open(good.view_of()[0..cut])
+    }
+    for i in 0..9u64 {
+        let bad = good.clone()
+        bad[i] = 200
+        assert i == 4 || State.open(bad.view_of()).is_none()
+    }
+    let twice = good.clone()
+    twice.push(5)
+    twice.push(0)
+    assert State.open(twice.view_of()).is_none()
+}
