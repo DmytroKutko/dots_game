@@ -1,0 +1,32 @@
+namespace dots.storage
+
+test "settings survive a restart" {
+    provide { std.sys.MemFs, dots.settings.SettingsRepository.File("/game") } {
+        let s = dots.settings.Settings { name: "Оля", theme: .Dark, effects: .Calm }
+        dots.settings.SettingsRepository.save(s)?
+        assert dots.settings.SettingsRepository.load()? == s
+    }
+}
+
+test "the first start gives the defaults" {
+    provide { std.sys.MemFs, dots.settings.SettingsRepository.File("/game") } {
+        assert dots.settings.SettingsRepository.load()? == dots.settings.Settings {}
+    }
+}
+
+test "a damaged file is reported, not guessed" {
+    provide { std.sys.MemFs, dots.settings.SettingsRepository.File("/game") } {
+        std.sys.Fs.make_dir_all("/game")?
+        std.sys.write_text("/game/settings.json", "{ \"name\": ")?
+        let got = try dots.settings.SettingsRepository.load()
+        assert got is .Err(.Damaged)
+    }
+}
+
+test "unknown words in the file become the defaults" {
+    provide { std.sys.MemFs, dots.settings.SettingsRepository.File("/game") } {
+        std.sys.Fs.make_dir_all("/game")?
+        std.sys.write_text("/game/settings.json", r#"{"name":"Оля","theme":"neon","effects":"calm"}"#)?
+        assert dots.settings.SettingsRepository.load()? == dots.settings.Settings { name: "Оля", effects: .Calm }
+    }
+}

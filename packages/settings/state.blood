@@ -1,0 +1,66 @@
+namespace dots.settings
+
+pub const NAME_MAX: u64 = 20
+
+pub struct State {
+    pub settings: dots.settings.Settings = Settings {}
+    /// The last save did not work; the choice still holds until the game closes.
+    pub unsaved: bool = false
+}
+
+pub enum Event {
+    Opened
+    Loaded(dots.settings.Settings)
+    ThemePicked(dots.settings.Theme)
+    EffectsPicked(dots.settings.Effects)
+    Renamed(str)
+    Saved
+    SaveFailed
+}
+
+@derive(Eq, Show) pub enum Effect { Load, Save(dots.settings.Settings) }
+
+pub fn reduce(mut s: dots.settings.State, move event: dots.settings.Event) -> Vec<dots.settings.Effect> {
+    match move event {
+        .Opened => { return [.Load] }
+        .Loaded(settings) => { s.settings = move settings; return [] }
+        .Saved => { s.unsaved = false; return [] }
+        .SaveFailed => { s.unsaved = true; return [] }
+        .ThemePicked(theme) => {
+            if s.settings.theme == theme { return [] }
+            s.settings.theme = theme
+        }
+        .EffectsPicked(effects) => {
+            if s.settings.effects == effects { return [] }
+            s.settings.effects = effects
+        }
+        .Renamed(name) => {
+            let clean = tidy(name)
+            if s.settings.name == clean { return [] }
+            s.settings.name = move clean
+        }
+    }
+    [.Save(s.settings.clone())]
+}
+
+/// Runs one effect through the port and says what came of it.
+pub fn perform(move effect: dots.settings.Effect) -> dots.settings.Event needs { dots.settings.SettingsRepository } {
+    match move effect {
+        // Settings that cannot be read must not keep anybody from playing.
+        .Load => .Loaded(SettingsRepository.load() ?? Settings {})
+        .Save(settings) => try { SettingsRepository.save(settings)?; Event.Saved } catch { SettingsError.Unavailable | SettingsError.Damaged => Event.SaveFailed }
+    }
+}
+
+/// One line without control characters or outer spaces, at most `NAME_MAX` characters.
+pub fn tidy(name: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in name.trim().chars() {
+        if n == NAME_MAX { break }
+        if c < 32u32 || c == 127u32 { continue }
+        out.push_char(c)
+        n += 1
+    }
+    out
+}
