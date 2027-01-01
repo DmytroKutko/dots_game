@@ -1,7 +1,7 @@
 // A computer player that behaves like the game on somebody's device: it keeps its own copy of the
 // match, hears the others through Realtime, and asks for the whole match when it has missed something.
 import { Wasm } from "../../supabase/functions/_shared/wasm.ts";
-import { type Answer, ask, check, type Player, sleep } from "./api.ts";
+import { type Answer, ask, check, type Player, sleep, until } from "./api.ts";
 import { type Heard, listen } from "./realtime.ts";
 
 const mind = await Wasm.load<"think">(
@@ -10,7 +10,7 @@ const mind = await Wasm.load<"think">(
 
 export interface Habits {
   level: "easy" | "medium" | "hard";
-  /** Loses the connection at these versions of the match, for two seconds. */
+  /** Loses the connection at these versions of the match. */
   drops?: number[];
   /** Says nothing more from this version on, as if the game was closed. */
   silentFrom?: number;
@@ -40,6 +40,7 @@ export class Computer {
     stale: 0,
     caughtUp: 0,
     drops: 0,
+    returns: 0,
     retries: 0,
     times: [] as number[],
   };
@@ -66,13 +67,30 @@ export class Computer {
   async play() {
     await this.connect();
     const drops = [...this.habits.drops ?? []];
+    const end = performance.now() + 200_000;
     while (!this.over && !this.silent) {
+      if (performance.now() > end) {
+        check("the match ends in time", false, this.commands.length);
+        return;
+      }
       if (this.commands.length >= (drops[0] ?? Infinity)) {
         drops.shift();
         this.counts.drops++;
-        await this.ear?.channel.unsubscribe();
-        await sleep(2000);
-        await this.connect();
+        if (this.counts.drops % 2) {
+          // The network breaks. The library must come back on its own.
+          const returns = this.counts.returns;
+          this.ear?.cut();
+          await until(
+            "the connection comes back",
+            () => this.counts.returns > returns,
+            15_000,
+          );
+        } else {
+          // The game is closed and opened again.
+          await this.ear?.channel.unsubscribe();
+          await sleep(2000);
+          await this.connect();
+        }
       }
       if (!await this.act()) await sleep(15);
     }
@@ -84,6 +102,12 @@ export class Computer {
       this.player,
       `match:${this.match}`,
       (h) => this.hear(h),
+      {
+        onReturn: () => {
+          this.counts.returns++;
+          this.look();
+        },
+      },
     );
     check("a player hears the match", this.ear.joined);
     await this.look();

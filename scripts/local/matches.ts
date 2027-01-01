@@ -78,7 +78,7 @@ async function wholeMatch(players: Player[], stranger: Player) {
   check("the host hears the room", inRoom.joined);
   check(
     "a stranger does not hear the room",
-    !(await listen(stranger, `room:${id}`)).joined,
+    !(await listen(stranger, `room:${id}`, undefined, { patience: 0 })).joined,
   );
   await room(guest, { action: "join", code: code.toLowerCase() });
   await room(third, { action: "join", code });
@@ -106,7 +106,8 @@ async function wholeMatch(players: Player[], stranger: Player) {
   check("all three hear the match", ears.every((e) => e.joined));
   check(
     "a stranger does not hear the match",
-    !(await listen(stranger, `match:${match}`)).joined,
+    !(await listen(stranger, `match:${match}`, undefined, { patience: 0 }))
+      .joined,
   );
   check(
     "a stranger sees no match",

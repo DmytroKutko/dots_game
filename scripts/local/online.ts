@@ -111,7 +111,9 @@ async function fourInQuickMatch(players: Player[]) {
 async function twoInQuickMatch(players: Player[]) {
   const ear = await listen(players[0], `user:${players[0].id}`);
   check("a player hears the own channel", ear.joined);
-  const spy = await listen(players[1], `user:${players[0].id}`);
+  const spy = await listen(players[1], `user:${players[0].id}`, undefined, {
+    patience: 0,
+  });
   check("nobody else does", !spy.joined);
   const found = await Promise.all(players.map(search));
   const [match, waited] = found[0];
