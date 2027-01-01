@@ -38,34 +38,25 @@
 
 ## Branch `feature/02-rules`
 
-Package `dots.rules`. Produces:
+Package `dots.rules`. A point is one number, `y * w + x`. Produces:
 
 ```blood
-pub struct Field { pub w: u64, pub h: u64 }                  // Field.small(), Field.medium(), Field.large()
-pub struct Point { pub x: u64, pub y: u64 }
-pub enum Command { Place(Point), Surrender }
-pub enum Refusal { NotYourTurn, Outside, Taken, Closed, Over }
-pub struct Territory { pub seat: u64, pub outline: Vec<Point>, pub inside: Vec<Point>, pub captured: Vec<Point> }
-pub struct Outcome { pub territories: Vec<Territory>, pub over: bool }
-pub enum Ending { FieldFull, Agreed, LastStanding }
-pub fn Match.new(field: Field, players: u64) -> Match
+pub struct Sheet { pub w: u64, pub h: u64 }                   // Sheet.small(), Sheet.medium(), Sheet.large()
+pub enum Command { Place(u64), Surrender, RunOutOfTime }
+pub enum Refusal { Over, NoSuchSeat, NotYourTurn, AlreadyOut, OffTheSheet, Taken, Closed }
+pub enum Standing { Absent, Playing, Surrendered, OutOfTime }
+pub enum Ending { SheetFull, Agreed, LastStanding }
+pub struct Territory { seat, outline, inside, captured, swallowed }
+pub struct Outcome { pub territories: Vec<u64>, pub over: bool }   // numbers in Match.territories
+pub fn Match.new(sheet: Sheet, players: u64) -> Match
 pub fn Match.apply(mut m: Match, seat: u64, command: Command) -> Outcome fails { Refusal }
 pub fn Match.agree(mut m: Match)                              // everybody accepted the offer to finish
-pub fn Match.turn(m: Match) -> u64
-pub fn Match.scores(m: Match) -> [u64; 4]
 pub fn Match.winners(m: Match) -> Vec<u64>                    // several on a draw, empty while playing
 ```
 
-Each item is test first, then code, then a commit.
-
-- [ ] Placing and turn order. Tests: a dot on an edge and a corner is accepted; a taken point gives `Taken`; another seat gives `NotYourTurn`; three players go 0, 1, 2, 0.
-- [ ] Enclosed area. The unit square is split by both diagonals into four triangles; a segment between two neighbouring live dots is a wall; triangles not reached from outside are enclosed. Tests: a four-dot diamond encloses its centre; an open contour encloses nothing; a contour closed through the field's edge encloses nothing.
-- [ ] Capture. Tests: one enemy dot in a diamond gives one point; two enemies give two; an empty loop gives no territory; points inside a territory give `Closed`.
-- [ ] Largest outline. Tests: two adjoining loops, one with an enemy dot, become one territory with no inner line; the empty part adds no points.
-- [ ] Protected borders and dead dots. Tests: a dot on a fixed outline cannot be captured; a captured dot forms no wall; a territory inside a new one keeps its owner.
-- [ ] Empty loops. Tests: an enemy dot placed in an empty loop is captured at once; the same dot survives when its move completes its own capture.
-- [ ] End of match. Tests: full field; `agree`; surrender with two and with three players; equal top scores give two winners; a surrendered player with the best score does not win.
-- [ ] Random matches with `verify`: score equals captured dots of others; a captured dot is never on a new outline; every match ends within `w * h` moves.
+- [x] `sheet`, `position`, `region`, `match`, with a test for every rule in `docs/game-rules.md`.
+- [x] Random matches of two, three and four players, checked after every move against a second way to find enclosures.
+- [x] Measured: a full 32×24 match of 768 moves takes about 5 ms in a release build on Windows.
 
 ## Branch `feature/03-bot`
 
@@ -75,7 +66,7 @@ Package `dots.bot`, depends on `dots.rules`. Produces:
 pub enum Level { Easy, Medium, Hard }
 pub fn Bot.new(seed: u64) -> Bot
 pub fn Bot.start(mut b: Bot, m: dots.rules.Match, level: Level)
-pub fn Bot.step(mut b: Bot, m: dots.rules.Match, work: u64) -> Option<dots.rules.Point>   // `.None`: still thinking
+pub fn Bot.step(mut b: Bot, m: dots.rules.Match, work: u64) -> Option<u64>   // `.None`: still thinking
 pub fn agrees(m: dots.rules.Match, seat: u64) -> bool
 ```
 
@@ -89,7 +80,7 @@ pub fn agrees(m: dots.rules.Match, seat: u64) -> bool
 
 Packages `dots.match` (pure) and `dots.view`, host `hosts/windows`.
 
-- [ ] `dots.match`: `enum Seat { Human, Bot(dots.bot.Level) }`, two to four seats with at least one human; `State { game, seats, thinking }`, events `Started`, `Placed(Point)`, `BotMoved(Point)`, `Ticked(u64)`, effect `Think(seat)`, `reduce`. Tests: a click during the bot's turn changes nothing; two clicks in one frame place one dot; three bots of different levels move in turn after the human, each with its own level.
+- [ ] `dots.match`: `enum Seat { Human, Bot(dots.bot.Level) }`, two to four seats with at least one human; `State { game, seats, thinking }`, events `Started`, `Placed(u64)`, `BotMoved(u64)`, `Ticked(u64)`, effect `Think(seat)`, `reduce`. Tests: a click during the bot's turn changes nothing; two clicks in one frame place one dot; three bots of different levels move in turn after the human, each with its own level.
 - [ ] `docs/motion.md`: every animation with duration, easing and its calm version.
 - [ ] `dots.view.sheet`: paper, grid, dots, hatching, outlines, last move, target; then drop, ink ring, contour drawing, hatching sweep, hollow pop, "+N". Animation state lives in the view and is fed by `Outcome`.
 - [ ] `hosts/windows`: window, loop, `provide` with `SettingsRepository.File`, and `--render FILE --scene NAME --frame N`.
