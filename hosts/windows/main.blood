@@ -120,7 +120,7 @@ fn run() -> u8 needs { ui.WindowHost, Desktop, Net, std.sys.Env, std.sys.Stdio, 
             let _ = window.set_theme(theme(dark))
         }
         a.frame(dt)
-        if !scripted { device.carry(mut a) }
+        if !scripted { device.carry(mut a, window.host_handle()) }
         w.prefer(if a.calm() { .Reduced } else { .Full })
         a.screen.touch.follow(w)
         w.invalidate()

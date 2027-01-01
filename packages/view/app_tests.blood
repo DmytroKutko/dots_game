@@ -161,3 +161,10 @@ test "a room that has just become a match is not called closed" {
     pass(mut a, 3.0)
     assert a.page == .Friends
 }
+
+test "a code is found in whatever was pasted" {
+    assert tidy_code("ab2 cd3") == "AB2CD3"
+    assert tidy_code("https://example.test/dots/#AB2CD3") == "AB2CD3"
+    assert tidy_code(invitation("https://example.test/", "AB2CD3")) == "AB2CD3"
+    assert invitation("", "AB2CD3") == "AB2CD3"
+}

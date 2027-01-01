@@ -71,6 +71,7 @@ namespace dots.view
     Invite(str)
     RoomSheet(u64)
     StartRoom
+    CopyInvite
     // Settings.
     PickTheme(u64)
     PickEffects(u64)

@@ -103,4 +103,4 @@ fn summary(m: dots.rules.Match) -> str {
 fn facts(m: dots.rules.Match) -> str { "Ходів: ${m.moves.len()} · Вільних: ${m.position.free}" }
 
 /// Beside the button of the phone's bar.
-fn hint(s: dots.view.Screen) -> str { if !s.play.is_mine() { "Ходить ${s.play.names[s.play.game.turn]}" } else if s.touching || s.play.game.moves.len() == 0 { "Торкніться перетину" } else { "Вільних: ${s.play.game.position.free}" } }
+fn hint(s: dots.view.Screen) -> str { if s.play.is_online() && s.lost { "Зв’язку немає" } else if !s.play.is_mine() { "Ходить ${s.play.names[s.play.game.turn]}" } else if s.touching || s.play.game.moves.len() == 0 { "Торкніться перетину" } else { "Вільних: ${s.play.game.position.free}" } }

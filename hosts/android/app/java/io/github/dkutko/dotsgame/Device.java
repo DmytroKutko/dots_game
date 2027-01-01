@@ -1,7 +1,11 @@
 package io.github.dkutko.dotsgame;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -26,6 +30,8 @@ final class Device {
     private final ExecutorService network = Executors.newCachedThreadPool();
     private final SharedPreferences kept;
     private final Listener game;
+    private final ClipboardManager clipboard;
+    private final String page;
     private final String url;
     private final String key;
 
@@ -34,31 +40,43 @@ final class Device {
         String env = "";
         String url = "";
         String key = "";
+        String page = "";
         try (InputStream file = context.getAssets().open("server.json")) {
             JSONObject server = new JSONObject(read(file));
             env = server.optString("env");
             url = server.optString("url");
             key = server.optString("key");
+            page = server.optString("page");
         } catch (IOException | JSONException e) {
             Log.w("dots", "no server.json, so only offline play", e);
         }
         this.url = url;
         this.key = key;
+        this.page = page;
+        clipboard = context.getSystemService(ClipboardManager.class);
         // Accounts of the local server mean nothing to the real one.
         kept = context.getSharedPreferences("dots." + env, Context.MODE_PRIVATE);
     }
 
     /** What was kept the last time. */
     void start() {
+        game.hear("place\n" + page);
         game.hear("kept\n" + kept.getString("settings", ""));
     }
 
     void note(String text) {
         if (text.startsWith("keep\n")) kept.edit().putString("settings", text.substring(5)).apply();
+        if (text.startsWith("copy\n")) new Handler(Looper.getMainLooper()).post(() -> copy(text.substring(5)));
         if (text.startsWith("ask\n")) {
             String[] parts = text.split("\n", 5);
             network.execute(() -> game.hear("answer\n" + parts[1] + "\n" + ask(parts[2], parts[3], parts[4])));
         }
+    }
+
+    private void copy(String text) {
+        boolean done = clipboard != null;
+        if (done) clipboard.setPrimaryClip(ClipData.newPlainText("", text));
+        game.hear(done ? "copied\n1" : "copied\n0");
     }
 
     /** The status on the first line, then the body. Status 0: no answer. */

@@ -2,7 +2,8 @@
 # Writes DIR/server.json, which tells a built game its server: scripts/server-env.sh dev|prod DIR
 #   dev   the local Supabase in Docker, started with `npx supabase@3.8.0 start`
 #   prod  the hosted project from .env.prod, see .env.prod.example
-# Only the address and the publishable key get there. Both are meant to be seen by everybody: what a player
+# PAGE_URL, if set, is where the game opens in a browser: links to rooms lead there.
+# Only addresses and the publishable key get there. Both are meant to be seen by everybody: what a player
 # may do is decided by the database and the functions.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,7 +26,9 @@ case "$env" in
     ;;
   *) echo "unknown environment: $env (dev or prod)" >&2; exit 2 ;;
 esac
+page=""
+if [[ "$env" == prod ]]; then page="${PAGE_URL:-}"; fi
 if [[ "$PUBLISHABLE_KEY" == sb_secret_* ]]; then echo "this is a secret key: it must never get into a game" >&2; exit 1; fi
 mkdir -p "$out"
-printf '{"env":"%s","url":"%s","key":"%s"}\n' "$env" "$API_URL" "$PUBLISHABLE_KEY" > "$out/server.json"
+printf '{"env":"%s","url":"%s","key":"%s","page":"%s"}\n' "$env" "$API_URL" "$PUBLISHABLE_KEY" "$page" > "$out/server.json"
 echo "server: $env ${API_URL:-none}"
