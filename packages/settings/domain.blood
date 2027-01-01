@@ -1,0 +1,19 @@
+/// What the player can choose, and the port that keeps it. Knows nothing about files or screens.
+namespace dots.settings
+
+@derive(Copy, Eq, Show, std.Json) pub enum Theme { System, Light, Dark }
+@derive(Copy, Eq, Show, std.Json) pub enum Effects { System, Full, Calm }
+
+@derive(Eq, Show) pub struct Settings {
+    pub name: str = ""
+    pub theme: dots.settings.Theme = .System
+    pub effects: dots.settings.Effects = .System
+}
+
+@derive(Copy, Eq, Show) pub enum SettingsError { Unavailable, Damaged }
+
+/// Port: where settings live. Hosts choose the layer that answers it.
+pub service SettingsRepository {
+    fn load() -> dots.settings.Settings fails { dots.settings.SettingsError }
+    fn save(settings: dots.settings.Settings) fails { dots.settings.SettingsError }
+}
