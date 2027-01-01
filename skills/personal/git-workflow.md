@@ -1,0 +1,26 @@
+# Skill: Git workflow
+
+| Branch | Purpose |
+| --- | --- |
+| `main` | Released versions only |
+| `develop` | Where finished work meets |
+| `feature/NN-name` | One part of a stage, from `develop`, several commits |
+| `bug/name` | A fix, from `develop` |
+| `release/vX.Y.Z` | Release candidate, cut from `develop` when a stage is done |
+
+Never commit to `main` or `develop` directly.
+
+## Pull requests
+
+* Into `develop`: every `feature/*` and `bug/*`. Merge commits, so the steps stay visible. Keep the branches.
+* Into `main`: only `release/*`. Fixes found in the candidate go to `develop` first.
+* Assign the owner. The owner merges.
+* Release after the merge: tag `vX.Y.Z` on `main` and a GitHub release with the builds.
+
+## Commits
+
+Imperative mood with a type: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `design:`, `ci:`.
+
+## Versions
+
+`VERSION` holds `X.Y.Z+N`. `X.Y.Z` is the next release; `N` grows by one in every pull request into `develop`. Stages release `0.1.0`, `0.2.0`, `0.3.0` and `1.0.0`.
