@@ -52,7 +52,7 @@ Everybody plays with everybody: a Windows window, a browser tab and a phone can 
 | | Runs on | Get it |
 | --- | --- | --- |
 | **Browser** | A current browser, nothing to install | [Play](https://dmytrokutko.github.io/dots_game/) |
-| **Android** | Android 9 and newer, 64-bit phones and tablets, upright or on the side | [dots-android.apk](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk), about 2 MB |
+| **Android** | Android 9 and newer, 64-bit phones and tablets, upright or on the side | [dots-android.apk](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk), about 2.5 MB |
 | **Windows** | Windows 10 and 11, 64-bit | [dots-windows.zip](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-windows.zip), about 1.5 MB: unpack and start `dots.exe` |
 
 The Windows game has no paid certificate, so Windows may ask before the first start: “More info”, then “Run anyway”.
