@@ -233,7 +233,8 @@
       // Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.
       "sms_sent": 30,
       // Number of anonymous sign-ins that can be made per hour per IP address. Requires enable_anonymous_sign_ins = true.
-      "anonymous_users": 30,
+      // High for the checks that play with many accounts. A hosted project keeps the usual 30.
+      "anonymous_users": 1000,
       // Number of sessions that can be refreshed in a 5 minute interval per IP address.
       "token_refresh": 150,
       // Number of sign up and sign-in requests that can be made in a 5 minute interval per IP address (excludes anonymous users).
@@ -504,10 +505,14 @@
     }
   },
   "functions": {
-    // Judges a command. Callers show the secret key, which is not a JWT; the function checks it itself.
+    // Shows a match and plays a command in it. For signed-in players.
     "match": {
-      "verify_jwt": false,
+      "verify_jwt": true,
       "static_files": ["./functions/_shared/game.wasm"]
+    },
+    // Rooms for friends: create, join by code, leave, choose the sheet, start. For signed-in players.
+    "rooms": {
+      "verify_jwt": true
     },
     // Sets the player's name. For signed-in players.
     "profile": {
