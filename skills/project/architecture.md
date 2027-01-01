@@ -11,6 +11,18 @@ Dependencies point inwards: `hosts → view, storage, online → match, settings
 * `view` depends on features, never on data packages.
 * A package's name, folder and namespace match: `packages/settings`, `dots.settings`.
 
+## Clean Architecture here
+
+| Layer | In this project |
+| --- | --- |
+| Entities | `rules`, `bot`, and the plain types of each feature (`Settings`) |
+| Use cases | `reduce` and `perform` of each feature |
+| Ports | `service`s declared by the feature that needs them (`SettingsRepository`) |
+| Interface adapters | `view` for the screen; `storage` and `online` for data, with their own DTOs |
+| Frameworks and wiring | `hosts` |
+
+Differences from a usual Flutter project: a use case is a function, not a class; `store` takes the place of BLoC; `service` and `layer` take the place of abstract classes with a container.
+
 ## A feature
 
 `packages/settings` is the example to follow.

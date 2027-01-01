@@ -1,0 +1,192 @@
+/// Finds what a seat's dots enclose.
+///
+/// Both diagonals split every square into four triangles: 0 top, 1 right, 2 bottom, 3 left.
+/// Two linked dots make a wall between triangles. Triangles that a flood from the edge of the paper
+/// cannot reach are enclosed, and enclosed triangles that touch along any side, even through a wall,
+/// are one region. So a region's outline is the largest contour, without inner lines.
+/// A triangle's number is `4 * (y * (w - 1) + x) + side` for the square with top left point (x, y).
+namespace dots.rules
+
+/// `outline`: the contour clockwise, each point next to the one before it.
+/// `points`: everything strictly inside.
+pub struct Region { pub outline: Vec<u64>, pub points: Vec<u64> }
+
+const OPEN: u8 = 1u8
+const CURRENT: u8 = 2u8
+const DONE: u8 = 3u8
+
+// Walls of a square, as bits.
+const TOP: u8 = 1u8
+const RIGHT: u8 = 2u8
+const BOTTOM: u8 = 4u8
+const LEFT: u8 = 8u8
+const FALLING: u8 = 16u8
+const RISING: u8 = 32u8
+
+/// Regions enclosed by `seat` that hold at least one dot it can take.
+fn Position.regions(p: dots.rules.Position, seat: u64) -> Vec<dots.rules.Region> {
+    let out: Vec<Region> = []
+    let s = p.sheet
+    let walls = p.walls(seat)
+    let none: Vec<u8> = Vec.filled(walls.len(), 0u8)
+    let tags: Vec<u8> = Vec.filled(4 * walls.len(), 0u8)
+    flood_from_edges(walls, s, mut tags)
+    for at in 0..s.points() {
+        if !p.is_prey(seat, at) || !is_within(s, tags, at, 0u8) { continue }
+        let _ = flood(none, s, mut tags, triangle(s, at, 0), CURRENT, false)
+        let points = [q for q in 0..s.points() if is_within(s, tags, q, CURRENT)]
+        out.push(Region { outline: trace(s, tags), points })
+        for t in 0..tags.len() { if tags[t] == CURRENT { tags[t] = DONE } }
+    }
+    out
+}
+
+/// Whether the live dots of `seat` go all the way around `at`, which must not be one of them.
+pub fn Position.is_surrounded(p: dots.rules.Position, seat: u64, at: u64) -> bool {
+    // A contour crosses a line of the paper only in a dot, so each way must meet one. Cheap, and
+    // answers almost every question without a flood.
+    for d in [0u64, 2u64, 4u64, 6u64] { if !p.meets(seat, at, d) { return false } }
+    let walls = p.walls(seat)
+    let tags: Vec<u8> = Vec.filled(4 * walls.len(), 0u8)
+    !flood(walls, p.sheet, mut tags, triangle(p.sheet, at, 0), OPEN, true)
+}
+
+fn Position.meets(p: dots.rules.Position, seat: u64, from: u64, d: u64) -> bool {
+    let at = from
+    while p.sheet.near(at, d) is .Some(next) {
+        if p.is_live(seat, next) { return true }
+        at = next
+    }
+    false
+}
+
+fn Position.walls(p: dots.rules.Position, seat: u64) -> Vec<u8> {
+    let s = p.sheet
+    let out: Vec<u8> = Vec.with_capacity((s.w - 1) * (s.h - 1))
+    for y in 0..s.h - 1 {
+        for x in 0..s.w - 1 {
+            let at = s.at(x, y)
+            let a = p.is_live(seat, at)
+            let b = p.is_live(seat, at + 1)
+            let c = p.is_live(seat, at + 1 + s.w)
+            let d = p.is_live(seat, at + s.w)
+            let open = p.may_cross(seat, at)
+            let bits = 0u8
+            if a && b { bits |= TOP }
+            if b && c { bits |= RIGHT }
+            if c && d { bits |= BOTTOM }
+            if d && a { bits |= LEFT }
+            if open && a && c { bits |= FALLING }
+            if open && b && d { bits |= RISING }
+            out.push(bits)
+        }
+    }
+    out
+}
+
+/// The triangle clockwise of direction `d` at a point that has a square there.
+fn triangle(s: dots.rules.Sheet, at: u64, d: u64) -> u64 {
+    let east = d < 2 || d > 5
+    let south = d < 4
+    let x = if east { s.x(at) } else { s.x(at) - 1 }
+    let y = if south { s.y(at) } else { s.y(at) - 1 }
+    let side: u64 = match d { 0 | 3 => 0, 2 | 5 => 1, 4 | 7 => 2, _ => 3 }
+    4 * (y * (s.w - 1) + x) + side
+}
+
+fn has_triangle(s: dots.rules.Sheet, at: u64, d: u64) -> bool {
+    let east = d < 2 || d > 5
+    let south = d < 4
+    (if east { s.x(at) + 1 < s.w } else { s.x(at) > 0 }) && (if south { s.y(at) + 1 < s.h } else { s.y(at) > 0 })
+}
+
+/// All eight triangles around the point carry `tag`. Never true on the edge of the paper.
+fn is_within(s: dots.rules.Sheet, tags: Vec<u8>, at: u64, tag: u8) -> bool {
+    for d in 0..8 { if !is_tagged(s, tags, at, d, tag) { return false } }
+    true
+}
+
+fn is_tagged(s: dots.rules.Sheet, tags: Vec<u8>, at: u64, d: u64, tag: u8) -> bool {
+    has_triangle(s, at, d) && tags[triangle(s, at, d)] == tag
+}
+
+fn flood_from_edges(walls: Vec<u8>, s: dots.rules.Sheet, mut tags: Vec<u8>) {
+    let (cols, rows) = (s.w - 1, s.h - 1)
+    for square in 0..cols * rows {
+        for side in 0..4u64 {
+            let t = 4 * square + side
+            if across(t, cols, rows) is .None && walls[square] & side_wall(side) == 0 && tags[t] == 0 {
+                let _ = flood(walls, s, mut tags, t, OPEN, false)
+            }
+        }
+    }
+}
+
+fn side_wall(side: u64) -> u8 { match side { 0 => TOP, 1 => RIGHT, 2 => BOTTOM, _ => LEFT } }
+
+/// The triangle on the other side of the square's side, or `.None` at the edge of the paper.
+fn across(t: u64, cols: u64, rows: u64) -> Option<u64> {
+    let square = t / 4
+    let (x, y) = (square % cols, square / cols)
+    match t % 4 {
+        0 => if y == 0 { .None } else { .Some(4 * (square - cols) + 2) }
+        1 => if x + 1 == cols { .None } else { .Some(4 * (square + 1) + 3) }
+        2 => if y + 1 == rows { .None } else { .Some(4 * (square + cols)) }
+        _ => if x == 0 { .None } else { .Some(4 * (square - 1) + 1) }
+    }
+}
+
+/// Spreads `tag` from one triangle over untagged ones until walls stop it. Says whether it got off the paper;
+/// with `stop_outside` it ends right there.
+fn flood(walls: Vec<u8>, s: dots.rules.Sheet, mut tags: Vec<u8>, from: u64, tag: u8, stop_outside: bool) -> bool {
+    let (cols, rows) = (s.w - 1, s.h - 1)
+    let escaped = false
+    let todo: Vec<u64> = [from]
+    tags[from] = tag
+    while todo.len() > 0 {
+        let t = todo[todo.len() - 1]
+        todo.truncate(todo.len() - 1)
+        let square = t / 4
+        let side = t % 4
+        // The rising diagonal parts 0 from 1 and 2 from 3, the falling one parts 1 from 2 and 3 from 0.
+        let (after, before) = if side % 2 == 0 { (RISING, FALLING) } else { (FALLING, RISING) }
+        let clockwise = 4 * square + (side + 1) % 4
+        let counter = 4 * square + (side + 3) % 4
+        if walls[square] & after == 0 && tags[clockwise] == 0 { tags[clockwise] = tag; todo.push(clockwise) }
+        if walls[square] & before == 0 && tags[counter] == 0 { tags[counter] = tag; todo.push(counter) }
+        if walls[square] & side_wall(side) != 0 { continue }
+        match across(t, cols, rows) {
+            .Some(next) => { if tags[next] == 0 { tags[next] = tag; todo.push(next) } }
+            .None => { escaped = true; if stop_outside { return true } }
+        }
+    }
+    escaped
+}
+
+/// Walks around the current region clockwise, keeping it on the right.
+fn trace(s: dots.rules.Sheet, tags: Vec<u8>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let (start, first) = corner(s, tags)
+    let (at, d) = (start, first)
+    // A point is left at most once in each direction, so the walk cannot go on for ever.
+    for _ in 0..8 * s.points() {
+        out.push(at)
+        at = s.near(at, d) ?? at
+        // From the way back, turn over the region's own triangles to its other border. Other regions
+        // that touch the same dot stay out of it.
+        d = (d + 4) % 8
+        while is_tagged(s, tags, at, (d + 7) % 8, CURRENT) { d = (d + 7) % 8 }
+        if at == start && d == first { break }
+    }
+    out
+}
+
+/// The first point of the border and the direction in which the region lies on the right.
+fn corner(s: dots.rules.Sheet, tags: Vec<u8>) -> (u64, u64) {
+    for at in 0..s.points() {
+        for d in 0..8 {
+            if is_tagged(s, tags, at, d, CURRENT) && !is_tagged(s, tags, at, (d + 7) % 8, CURRENT) { return (at, d) }
+        }
+    }
+    (0, 0)
+}
