@@ -16,6 +16,8 @@ blood lint
 * A layer parameter that is used inside its operations must be `move`, not `view`.
 * A `catch` arm names the error type in full: `SettingsError.Damaged`, not `.Damaged`.
 * A pure package may still *ask* for host services through `needs`; only our script refuses it.
+* `Vec.pop` fails on an empty `Vec` instead of returning an `Option`.
+* To test a refusal write `(try { m.apply(..)? }) is .Err(.Taken)`.
 * `std.text.Char` is a number: compare it directly.
 
 Add a line here when something costs you time.
