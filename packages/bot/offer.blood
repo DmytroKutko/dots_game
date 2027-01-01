@@ -1,0 +1,20 @@
+/// How a bot answers an offer to finish the match.
+namespace dots.bot
+
+/// Yes when it is not behind, or when what is left of the sheet can no longer make up the gap.
+pub fn agrees(m: dots.rules.Match, seat: u64) -> bool {
+    let best: u64 = 0
+    for s in 0..m.players { if s != seat && m.standing[s] == .Playing { best = std.num.max(best, m.scores[s]) } }
+    if m.scores[seat] >= best { return true }
+    let gap = best - m.scores[seat]
+    let prey: u64 = 0
+    for at in 0..m.position.sheet.points() { if m.position.is_prey(seat, at) { prey += 1 } }
+    let free = m.position.free
+    if prey + free / 2 < gap { return true }
+    let scratch = Scratch.new()
+    scratch.load(m, seat)
+    let ready = scratch.scan().mine
+    if ready.n > 0 && ready.v[0] >= DOT { return false }
+    // Nothing to take and hardly any room left.
+    free * 20 < m.position.sheet.points()
+}

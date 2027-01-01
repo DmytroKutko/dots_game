@@ -9,3 +9,4 @@
 * Every rule has a test named after it. A found mistake gets a test first.
 * A match has one to three bots, each with its own level. Never store one level for the whole match.
 * A bot counts its work in positions, not in time, and works in small steps, so it never blocks the interface.
+* After changing how a bot thinks, measure the levels again on at least 100 matches with seeds that were not used for tuning. Thirty or forty matches mislead.

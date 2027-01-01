@@ -1,0 +1,217 @@
+/// A computer player. Thinking is cut into small jobs, so the screen never waits for it. It looks at
+/// no clock: the same seed and position always give the same move. One `Bot` plays one seat.
+namespace dots.bot
+
+@derive(Copy, Eq) enum Phase { Moves, Search, Reply, ReplyMoves, ReplySearch }
+
+/// One considered move. `at` is a board cell, `quiet` its positional value, `after` the points once
+/// captures settle, `key` what the list is sorted by.
+@derive(Copy) struct Cand { at: u64, quiet: i64, after: i64, key: i64 }
+
+pub struct Bot {
+    /// Thinking has begun and no move is chosen yet.
+    pub active: bool
+    pub seat: u64
+    pub level: dots.bot.Level
+    /// The best point so far.
+    best: u64
+    rng: u64
+    scratch: Scratch
+    phase: Phase
+    next: u64
+    cands: Vec<Cand>
+    top: i64
+    /// Answers to the move being looked at deeper, the best of them, and the points of the move itself.
+    replies: Vec<Cand>
+    turn: u64
+    answer: i64
+    made: i64
+    /// Moves played when thinking began; a different number means the position changed.
+    seen_moves: u64
+}
+
+pub fn Bot.new(seed: u64) -> Bot {
+    Bot {
+        active: false, seat: 0, level: .Medium, best: 0, rng: seed
+        scratch: Scratch.new(), phase: .Moves, next: 0, cands: [], top: 0, replies: [], turn: 0, answer: 0, made: 0, seen_moves: 0
+    }
+}
+
+/// Starts thinking for the seat whose turn it is, at a level of its own.
+pub fn Bot.start(mut b: dots.bot.Bot, m: dots.rules.Match, level: dots.bot.Level) {
+    b.active = true
+    b.seat = m.turn
+    b.level = level
+    b.best = m.position.sheet.points()
+    b.phase = .Moves
+    b.next = 0
+    b.top = std.i64.MIN
+    b.seen_moves = m.moves.len()
+    b.cands.clear()
+    b.scratch.load(m, m.turn)
+    b.collect(style(level))
+}
+
+/// Does `work` small jobs, each well under a millisecond in a release build. `.Some(point)` once
+/// decided; then it rests. How the work is cut into steps does not change the move.
+pub fn Bot.step(mut b: Bot, m: dots.rules.Match, work: u64) -> Option<u64> {
+    if !b.active || m.ending.is_some() { return .None }
+    if m.moves.len() != b.seen_moves || m.turn != b.seat {
+        // The position changed while it was thinking.
+        let level = b.level
+        b.start(m, level)
+    }
+    for _ in 0..work {
+        if b.job() {
+            b.active = false
+            return pick(b, m)
+        }
+    }
+    .None
+}
+
+/// The chosen move, or any legal one if nothing was chosen.
+fn pick(b: Bot, m: dots.rules.Match) -> Option<u64> {
+    if m.position.is_free(b.best) { return .Some(b.best) }
+    for at in 0..m.position.sheet.points() { if m.position.is_free(at) { return .Some(at) } }
+    .None
+}
+
+/// Next pseudo-random number below `n` (splitmix64).
+@overflow(wrap)
+fn Bot.roll(mut b: Bot, n: u64) -> u64 {
+    b.rng = b.rng + 0x9E3779B97F4A7C15
+    let z = b.rng
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    (z ^ (z >> 31)) % n
+}
+
+/// One slice of thinking; true when the move is decided.
+fn Bot.job(mut b: Bot) -> bool {
+    let st = style(b.level)
+    match b.phase {
+        .Moves => {
+            if b.next < b.cands.len() {
+                let at = b.cands[b.next].at
+                let noise = b.roll(st.noise + 1).to_i64()
+                let v = b.scratch.judge(at, st.cut) + noise
+                b.cands[b.next].quiet = v
+                b.cands[b.next].key += v
+                b.next += 1
+            } else {
+                rank(mut b.cands)
+                b.cands.truncate(st.wide)
+                b.phase = .Search
+                b.next = 0
+            }
+            false
+        }
+        .Search => {
+            if b.next < b.cands.len() {
+                let blind = st.blind > 0 && b.roll(100) < st.blind
+                let at = b.cands[b.next].at
+                let v = b.scratch.after(at, st.depth, blind)
+                b.cands[b.next].after = v
+                b.cands[b.next].key = b.cands[b.next].quiet + v
+                b.next += 1
+                return false
+            }
+            rank(mut b.cands)
+            if b.cands.len() > 0 { b.best = b.scratch.point(b.cands[0].at) }
+            b.phase = .Reply
+            b.next = 0
+            st.deep == 0 || b.cands.len() < 2
+        }
+        .Reply => {
+            // Play the move for real on the scratch board and think as the next opponent.
+            if b.next >= b.cands.len() || b.next >= st.deep { return true }
+            let at = b.cands[b.next].at
+            b.made = b.scratch.play(b.seat, at)
+            b.scratch.hero = b.scratch.rival()
+            b.list_replies(at)
+            b.phase = .ReplyMoves
+            b.turn = 0
+            false
+        }
+        .ReplyMoves => {
+            if b.turn < b.replies.len() {
+                let at = b.replies[b.turn].at
+                let v = b.scratch.judge(at, st.cut)
+                b.replies[b.turn].quiet = v
+                b.replies[b.turn].key += v
+                b.turn += 1
+            } else {
+                rank(mut b.replies)
+                b.phase = .ReplySearch
+                b.turn = 0
+                b.answer = 0
+            }
+            false
+        }
+        .ReplySearch => {
+            if b.turn < b.replies.len() && b.turn < 10 {
+                let r = b.replies[b.turn]
+                let v = r.quiet + b.scratch.after(r.at, st.depth - 1, false)
+                if b.turn == 0 || v > b.answer { b.answer = v }
+                b.turn += 1
+                return false
+            }
+            b.scratch.hero = b.seat
+            b.scratch.back(0)
+            let c = b.cands[b.next]
+            let v = c.quiet + b.made + (c.after - b.made) * (100 - st.trust) / 100 - b.answer * st.trust / 100
+            if b.next == 0 || v > b.top {
+                b.top = v
+                b.best = b.scratch.point(c.at)
+            }
+            b.next += 1
+            b.phase = .Reply
+            false
+        }
+    }
+}
+
+fn rank(mut list: Vec<Cand>) {
+    list.sort_by { (x: Cand, y: Cand) -> std.Ordering => y.key.cmp(x.key) }
+}
+
+/// Answers near the move just played, plus every capture that is ready.
+fn Bot.list_replies(mut b: Bot, at: u64) {
+    b.replies.clear()
+    let hits = b.scratch.scan()
+    let px = at % b.scratch.row - 1
+    let py = at / b.scratch.row - 1
+    for x in 0..b.scratch.cell.len() {
+        if b.scratch.cell[x] & FREE == 0u8 { continue }
+        let urgent = Hits.at(hits.mine, x) * 3 + Hits.at(hits.theirs, x) * 2
+        let dx = std.i64.abs((x % b.scratch.row - 1).to_i64() - px.to_i64())
+        let dy = std.i64.abs((x / b.scratch.row - 1).to_i64() - py.to_i64())
+        if urgent > 0 || std.num.max(dx, dy) <= 4 { b.replies.push(Cand { at: x, quiet: 0, after: 0, key: urgent }) }
+    }
+}
+
+/// Lists the moves worth a look, with a first bonus for the urgent ones.
+fn Bot.collect(mut b: Bot, st: Style) {
+    b.scratch.near(st.reach)
+    let hits = b.scratch.scan()
+    for x in 0..b.scratch.cell.len() {
+        if b.scratch.cell[x] & FREE == 0u8 { continue }
+        let urgent = Hits.at(hits.mine, x) * 3 + Hits.at(hits.theirs, x) * 2
+        if urgent > 0 || b.scratch.close[x] { b.cands.push(Cand { at: x, quiet: 0, after: 0, key: urgent }) }
+    }
+    if b.cands.len() == 0 {
+        // An empty sheet: start somewhere around the middle.
+        let w = b.scratch.w
+        let h = b.scratch.h
+        let x = w / 3 + b.roll(w / 3 + 1)
+        let y = h / 3 + b.roll(h / 3 + 1)
+        let at = b.scratch.cell_at(x, y)
+        if b.scratch.cell[at] & FREE != 0u8 { b.cands.push(Cand { at, quiet: 0, after: 0, key: 0 }) }
+    }
+    if b.cands.len() == 0 {
+        for x in 0..b.scratch.cell.len() {
+            if b.scratch.cell[x] & FREE != 0u8 { b.cands.push(Cand { at: x, quiet: 0, after: 0, key: 0 }) }
+        }
+    }
+}

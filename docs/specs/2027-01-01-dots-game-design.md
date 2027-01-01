@@ -180,35 +180,41 @@ All texts live in one typed table from stage 2, with plural forms and no texts i
 
 Each stage is a few `feature/*` branches from `develop`, each with several commits and merged into `develop` by pull request. A finished stage is cut as `release/vX.Y.Z` and merged into `main`, and the release is made from `main`: `v0.1.0`, `v0.2.0`, `v0.3.0`, and `v1.0.0` after stage 4. Each stage ends with a short demo for the owner.
 
-### Stage 1. Foundation
+The server comes before the clients: see [decision 0005](../decisions/0005-server-before-clients.md).
+
+### Stage 1. Foundation and server
 
 1. Git repository, GitHub `dots_game`, public, first commit, branches, `.gitignore`.
 2. `AGENTS.md` and `skills/`: architecture, Blood language and its traps, rules engine, design and motion, hosts, Supabase, testing, workflow, Git, code review.
 3. Workspace with package boundaries, state management, dependency injection, rules and bot with tests.
 4. CI: format and lint, all Blood tests, WASM build, and a check that `rules` and `bot` import nothing platform-specific.
-5. **Risk check:** one live sheet with animations and fonts on Windows, in Chrome and on a real Android phone, plus the rules module answering from a local Edge Function.
+5. Server: rules as WebAssembly in an Edge Function, accounts, rooms, matches, timer, surrender, offer to finish, quick match, invitations, Realtime.
+6. Computer players that play whole matches through the real server.
 
-The phone is the owner's Poco X8 Pro Max. The tablet layout is checked on a real tablet if there is one, otherwise on an emulator or by size override on the phone.
+Creating the hosted project and adding secrets needs the owner.
 
-Done when: the owner has placed dots on all three, and the measured frame rate and any missing effects are written down. If a platform fails, stop and agree on a fallback before stage 2.
+Done when: matches of two, three and four computer players with separate accounts finish on the local and on the hosted server, survive lost connections, and forged or repeated commands are refused. If the module does not load in Supabase: load it from storage or embed it as base64; last resort is approach B.
+
+### Stage 2. The game on the screen, offline
+
+**Risk check first:** one live sheet with animations and fonts on Windows, in Chrome and on a real Android phone. The phone is the owner's Poco X8 Pro Max. The tablet layout is checked on a real tablet if there is one, otherwise on an emulator or by size override on the phone.
+
+The check is done when the owner has placed dots on all three, and the measured frame rate and any missing effects are written down. If a platform fails, stop and agree on a fallback before the other screens.
 
 | Failure | Fallback |
 | --- | --- |
 | `ui.web` cannot draw something | Small own JavaScript renderer for the frame data that Blood produces |
 | `ui.android` unusable or too slow | The web build inside an Android WebView, packaged as an APK |
-| WASM does not load in Supabase | Load it from storage or embed it as base64; last resort is approach B |
 
-### Stage 2. The whole game offline
-
-Bot setup with the number of bots and a level for each, translation table, `docs/motion.md`, all screens and animations, bot and one-device modes, saved settings, wide, tablet and phone layouts, both themes. Missing designs (bot setup on phone, search, guest room, reconnecting) are made in the existing style and shown to the owner first. Until stage 3, «Швидка гра» starts a bot match, and «Грати з друзями» is hidden.
+Then bot setup with the number of bots and a level for each, translation table, `docs/motion.md`, all screens and animations, bot and one-device modes, saved settings, wide, tablet and phone layouts, both themes. Missing designs (bot setup on phone, search, guest room, reconnecting) are made in the existing style and shown to the owner first. Until stage 3, «Швидка гра» starts a bot match, and «Грати з друзями» is hidden.
 
 Done when: every item in `docs/motion.md` is accepted on all three platforms.
 
-### Stage 3. Online
+### Stage 3. Online in the clients
 
-Schema, functions, Realtime, quick match, rooms, timer, surrender, offer to finish, reconnecting; `dev` and `prod`. Creating the hosted project and adding secrets needs the owner.
+The client side of section 7: sockets on every platform, sign-in, quick match, rooms, invitations, timer, reconnecting, and their screens.
 
-Done when: a four-player match between Windows, web and Android survives a lost connection, and a forged or repeated command is refused.
+Done when: a four-player match between Windows, web and Android survives a lost connection.
 
 ### Stage 4. Polish and launch
 
