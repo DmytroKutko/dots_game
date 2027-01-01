@@ -15,6 +15,7 @@ Never commit to `main` or `develop` directly.
 * Into `develop`: every `feature/*` and `bug/*`. Merge commits, so the steps stay visible. Keep the branches.
 * Into `main`: only `release/*`. Fixes found in the candidate go to `develop` first.
 * Assign the owner. The owner merges.
+* A merge into `main` publishes the server and the web game, see [`0012`](../../docs/decisions/0012-publishing.md).
 * Release after the merge: tag `vX.Y.Z` on `main` and a GitHub release with the builds.
 
 ## Commits
