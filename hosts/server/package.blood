@@ -1,0 +1,7 @@
+Package {
+    name: "dots.server"
+    version: "0.1.0"
+    entry: "dots.server"
+    deps: [Dep { name: "dots.judge", caps: [] }]
+    ffi: Ffi { symbols: ["judge"] }
+}

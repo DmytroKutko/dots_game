@@ -1,0 +1,13 @@
+/// The judge as a WebAssembly export for the Supabase function.
+namespace dots.server
+
+/// Reads the question from `question` and writes the answer into `answer`. Returns the answer's
+/// length, or -1 when it does not fit.
+@export("judge")
+pub fn judge(question: [u8], mut answer: [u8]) -> i32 {
+    let text = match try { std.text.from_utf8(question.to_vec())? } { .Ok(t) => t, .Err(_) => "" }
+    let out = dots.judge.judge(text)
+    if out.len() > answer.len { return -1 }
+    for i in 0..out.len() { answer[i] = out.byte(i) }
+    out.len().to_i32()
+}

@@ -1,0 +1,50 @@
+/// Prints recorded matches for `scripts/record-matches.sh`: a question to the judge on one line and
+/// its answer on the next. Every build of the judge must give the same answers.
+namespace dots.recorder
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, dots.rules.Refusal } {
+    for seed in 0..6u64 {
+        let players = 2 + seed % 3
+        record("small", dots.rules.Sheet.small(), players, seed)?
+    }
+    record("medium", dots.rules.Sheet.medium(), 4, 6)?
+    record("large", dots.rules.Sheet.large(), 2, 7)?
+}
+
+/// A whole match of easy bots. Asks about a few moments of it, and about a wrong command in each.
+fn record(word: str, sheet: dots.rules.Sheet, players: u64, seed: u64) needs { std.sys.Stdio } fails { std.sys.IoError, dots.rules.Refusal } {
+    let m = dots.rules.Match.new(sheet, players)
+    let bots = [dots.bot.Bot.new(seed * 10 + s) for s in 0..players]
+    // Commands so far, separated by commas.
+    let log = ""
+    let count: u64 = 0
+    let leaves_at = sheet.points() / 3 + seed
+    while m.ending.is_none() {
+        let seat = m.turn
+        // With three or four players one leaves on the way.
+        let leaves = players > 2 && m.moves.len() == leaves_at && m.still_playing() == players
+        let next = ""
+        if leaves {
+            let kind = if seed % 2 == 0 { "surrender" } else { "timeout" }
+            next = "{\"seat\":$seat,\"kind\":\"$kind\"}"
+            let _ = m.apply(seat, if seed % 2 == 0 { .Surrender } else { .RunOutOfTime })?
+        } else {
+            bots[seat].start(m, .Easy)
+            let at = bots[seat].step(m, 1000000) ?? 0
+            next = "{\"seat\":$seat,\"kind\":\"place\",\"at\":$at}"
+            let _ = m.apply(seat, .Place(at))?
+        }
+        if leaves || m.ending.is_some() || count % 97 == 50 {
+            ask(word, players, log, next)?
+            ask(word, players, log, "{\"seat\":$seat,\"kind\":\"place\",\"at\":${m.moves[0]}}")?
+        }
+        log = if count == 0 { next } else { "$log,$next" }
+        count += 1
+    }
+    ask(word, players, log, "{\"seat\":0,\"kind\":\"surrender\"}")?
+}
+
+fn ask(word: str, players: u64, log: str, next: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let question = "{\"sheet\":\"$word\",\"players\":$players,\"commands\":[$log],\"next\":$next}"
+    std.sys.Stdio.write_out("$question\n${dots.judge.judge(question)}\n")?
+}
