@@ -23,4 +23,5 @@ done
   deno fmt --check
   deno lint
   deno check ./*.ts
+  deno test --allow-env --allow-read=../../build
 )

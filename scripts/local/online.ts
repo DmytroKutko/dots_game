@@ -71,7 +71,7 @@ async function playOut(
   })).sort((a, b) => b.ms - a.ms);
   console.log(`${what}: longest waits`, JSON.stringify(waits.slice(0, 4)));
   const times = computers.flatMap((c) => c.counts.times).sort((a, b) => a - b);
-  const sum = (key: "stale" | "caughtUp" | "drops") =>
+  const sum = (key: "stale" | "caughtUp" | "drops" | "retries") =>
     computers.reduce((n, c) => n + c.counts[key], 0);
   console.log(
     `${what}: ${first.commands.length} commands in ${
@@ -80,7 +80,7 @@ async function playOut(
       times[times.length >> 1].toFixed(0)
     } ms, lost connections ${sum("drops")}, gaps ${sum("caughtUp")}, stale ${
       sum("stale")
-    }`,
+    }, sent again ${sum("retries")}`,
   );
   return first;
 }

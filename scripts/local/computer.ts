@@ -35,7 +35,14 @@ export class Computer {
   // deno-lint-ignore no-explicit-any
   state: any = null;
   /** How often things happened, for the report. */
-  counts = { sent: 0, stale: 0, caughtUp: 0, drops: 0, times: [] as number[] };
+  counts = {
+    sent: 0,
+    stale: 0,
+    caughtUp: 0,
+    drops: 0,
+    retries: 0,
+    times: [] as number[],
+  };
   private ear: Awaited<ReturnType<typeof listen>> | null = null;
   /** The server's time of the match when the local clock shows 0. */
   private offset = 0;
@@ -89,18 +96,18 @@ export class Computer {
     );
   }
 
-  private take(whole: Answer["json"]) {
-    // While the answer was on its way more may have been heard.
-    if (whole.version < this.commands.length) return;
+  take(whole: Answer["json"]) {
     this.sheet = whole.sheet;
     this.names = whole.names;
     this.seat = whole.seat;
+    this.offset = whole.now - performance.now();
+    // While the answer was on its way more may have been heard. Only the moves in it are old then.
+    if (whole.version < this.commands.length) return;
     this.commands = whole.commands;
     this.state = whole.state;
-    this.offset = whole.now - performance.now();
   }
 
-  private hear({ payload }: Heard) {
+  hear({ payload }: Heard) {
     this.add(payload.version, payload.command, payload.state);
   }
 
@@ -166,6 +173,17 @@ export class Computer {
     );
   }
 
+  /** The server may be restarting its functions. The same id makes it safe to send a command again. */
+  private async deliver(body: unknown): Promise<Answer> {
+    let answer = await ask(this.player, "match", body);
+    for (let i = 0; i < 3 && answer.status >= 502; i++) {
+      this.counts.retries++;
+      await sleep(300);
+      answer = await ask(this.player, "match", body);
+    }
+    return answer;
+  }
+
   private async send(kind: string, at?: number) {
     const version = this.commands.length;
     const body = {
@@ -182,7 +200,7 @@ export class Computer {
     const answers = await Promise.all(
       Array.from(
         { length: this.counts.sent % 10 === 0 ? 2 : 1 },
-        () => ask(this.player, "match", body),
+        () => this.deliver(body),
       ),
     );
     this.counts.times.push(performance.now() - from);
