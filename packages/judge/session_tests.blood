@@ -1,0 +1,81 @@
+namespace dots.judge
+
+/// Plays `kind` by `seat` at second `sec`; "" when it counts, or the reason.
+fn says(mut s: Session, seat: u64, kind: str, sec: u64) -> str {
+    s.play(CommandDto { seat, kind: kind.clone(), t: sec * 1000 }) ?? ""
+}
+
+/// The player to move places a dot on the first free point.
+fn move_on(mut s: Session, sec: u64) -> str {
+    let at: u64 = 0
+    while !s.m.position.is_free(at) { at += 1 }
+    s.play(CommandDto { seat: s.m.turn, kind: "place", at, t: sec * 1000 }) ?? ""
+}
+
+fn match_of(players: u64) -> Session { Session.new(dots.rules.Sheet.small(), players) }
+
+test "a turn lasts sixty seconds to the millisecond" {
+    let s = match_of(2)
+    assert s.play(CommandDto { seat: 0, kind: "place", at: 1, t: 59999 }).is_none()
+    // The next player's minute starts with the move, not with the match.
+    assert s.turn_ends() == 119999
+    assert s.play(CommandDto { seat: 1, kind: "place", at: 2, t: 119999 }) == Option.Some("too_late")
+    assert s.m.moves.len() == 1
+}
+
+test "anybody in the match can notice that time has run out, but not earlier" {
+    let s = match_of(3)
+    assert says(mut s, 2, "timeout", 59) == "too_early"
+    assert says(mut s, 2, "timeout", 60) == ""
+    assert s.m.standing[0] == .OutOfTime && s.m.turn == 1 && s.turn_ends() == 120000
+    assert says(mut s, 2, "timeout", 61) == "too_early"
+    assert says(mut s, 0, "timeout", 120) == "" && s.m.winners() == [2u64]
+    assert says(mut s, 0, "timeout", 500) == "over"
+}
+
+test "a surrender out of turn does not give the mover more time" {
+    let s = match_of(3)
+    assert says(mut s, 2, "surrender", 50) == "" && s.turn_ends() == 60000
+    assert says(mut s, 0, "surrender", 55) == "" && s.m.ending == Option.Some(dots.rules.Ending.LastStanding)
+}
+
+test "time never goes back" {
+    let s = match_of(2)
+    assert move_on(mut s, 10) == "" && move_on(mut s, 9) == "time_goes_back"
+}
+
+test "the match ends when everybody else accepts" {
+    let s = match_of(3)
+    assert says(mut s, 1, "offer", 1) == "" && says(mut s, 1, "accept", 2) == "own_offer"
+    assert says(mut s, 0, "accept", 3) == "" && says(mut s, 0, "accept", 4) == "already_accepted"
+    // The offer stops neither the play nor the clock.
+    assert move_on(mut s, 5) == "" && s.offer.is_some()
+    assert says(mut s, 2, "offer", 6) == "offer_open"
+    assert says(mut s, 2, "accept", 30) == ""
+    assert s.m.ending == Option.Some(dots.rules.Ending.Agreed) && s.offer.is_none()
+}
+
+test "silence for thirty seconds is a refusal" {
+    let s = match_of(2)
+    assert says(mut s, 0, "offer", 1) == "" && says(mut s, 1, "accept", 31) == "no_offer"
+    assert s.m.ending.is_none()
+}
+
+test "one refusal closes the offer, and the next needs three own turns" {
+    let s = match_of(2)
+    assert says(mut s, 0, "offer", 0) == "" && says(mut s, 1, "decline", 1) == ""
+    assert says(mut s, 1, "accept", 1) == "no_offer"
+    for i in 0..4u64 { assert move_on(mut s, 2 + i) == "" }
+    assert says(mut s, 0, "offer", 10) == "offer_too_soon"
+    assert move_on(mut s, 10) == "" && says(mut s, 0, "offer", 11) == ""
+}
+
+test "a player who leaves is not waited for, and takes the own offer away" {
+    let s = match_of(3)
+    assert says(mut s, 0, "offer", 0) == "" && says(mut s, 1, "accept", 1) == ""
+    assert says(mut s, 2, "surrender", 2) == "" && s.m.ending == Option.Some(dots.rules.Ending.Agreed)
+    let other = match_of(3)
+    assert says(mut other, 0, "offer", 0) == "" && says(mut other, 1, "accept", 1) == ""
+    assert says(mut other, 0, "surrender", 2) == "" && other.offer.is_none() && other.m.ending.is_none()
+    assert says(mut other, 0, "offer", 3) == "already_out" && says(mut other, 3, "offer", 3) == "no_such_seat"
+}

@@ -19,6 +19,8 @@ fn record(word: str, sheet: dots.rules.Sheet, players: u64, seed: u64) needs { s
     let log = ""
     let count: u64 = 0
     let leaves_at = sheet.points() / 3 + seed
+    // One dot a second; a player who runs out of time takes the whole minute.
+    let t: u64 = 0
     while m.ending.is_none() {
         let seat = m.turn
         // With three or four players one leaves on the way.
@@ -26,22 +28,24 @@ fn record(word: str, sheet: dots.rules.Sheet, players: u64, seed: u64) needs { s
         let next = ""
         if leaves {
             let kind = if seed % 2 == 0 { "surrender" } else { "timeout" }
-            next = "{\"seat\":$seat,\"kind\":\"$kind\"}"
+            if seed % 2 == 1 { t += 60000 }
+            next = "{\"seat\":$seat,\"kind\":\"$kind\",\"t\":$t}"
             let _ = m.apply(seat, if seed % 2 == 0 { .Surrender } else { .RunOutOfTime })?
         } else {
             bots[seat].start(m, .Easy)
             let at = bots[seat].step(m, 1000000) ?? 0
-            next = "{\"seat\":$seat,\"kind\":\"place\",\"at\":$at}"
+            next = "{\"seat\":$seat,\"kind\":\"place\",\"at\":$at,\"t\":$t}"
             let _ = m.apply(seat, .Place(at))?
         }
         if leaves || m.ending.is_some() || count % 97 == 50 {
             ask(word, players, log, next)?
-            ask(word, players, log, "{\"seat\":$seat,\"kind\":\"place\",\"at\":${m.moves[0]}}")?
+            ask(word, players, log, "{\"seat\":$seat,\"kind\":\"place\",\"at\":${m.moves[0]},\"t\":$t}")?
         }
         log = if count == 0 { next } else { "$log,$next" }
         count += 1
+        t += 1000
     }
-    ask(word, players, log, "{\"seat\":0,\"kind\":\"surrender\"}")?
+    ask(word, players, log, "{\"seat\":0,\"kind\":\"surrender\",\"t\":$t}")?
 }
 
 fn ask(word: str, players: u64, log: str, next: str) needs { std.sys.Stdio } fails { std.sys.IoError } {

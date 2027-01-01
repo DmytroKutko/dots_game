@@ -1,0 +1,114 @@
+/// An online match: the rules of the sheet plus the clock and the offers to finish.
+namespace dots.judge
+
+/// Time for one turn.
+pub const TURN_MS: u64 = 60000
+/// How long an offer to finish waits for answers.
+pub const OFFER_MS: u64 = 30000
+/// Own turns a player must make before offering again.
+pub const TURNS_BETWEEN_OFFERS: u64 = 3
+
+@derive(Copy) struct Offer { seat: u64, until: u64, accepted: [bool; 4] }
+
+struct Session {
+    m: dots.rules.Match
+    /// Time of the last command.
+    now: u64
+    turn_since: u64
+    offer: Option<Offer>
+    /// Turns each player has made, and how many they need for the next offer.
+    turns: [u64; 4]
+    offers_from: [u64; 4]
+}
+
+fn Session.new(sheet: dots.rules.Sheet, players: u64) -> Session {
+    Session { m: dots.rules.Match.new(sheet, players), now: 0, turn_since: 0, offer: .None, turns: [0; 4], offers_from: [0; 4] }
+}
+
+/// Plays one command. `.Some(reason)` when it does not count.
+fn Session.play(mut s: Session, c: CommandDto) -> Option<str> {
+    if c.t < s.now { return .Some("time_goes_back") }
+    s.now = c.t
+    if s.offer is .Some(o) { if c.t >= o.until { s.offer = .None } }
+    match c.kind {
+        "place" => s.place(c)
+        "surrender" => s.leave(c.seat, .Surrender)
+        "timeout" => s.time_out(c)
+        "offer" => s.make_offer(c)
+        "accept" => s.answer(c.seat, true)
+        "decline" => s.answer(c.seat, false)
+        _ => .Some("unknown_command")
+    }
+}
+
+fn Session.turn_ends(s: Session) -> u64 { s.turn_since + TURN_MS }
+
+fn Session.place(mut s: Session, c: CommandDto) -> Option<str> {
+    if s.m.ending.is_none() && c.seat == s.m.turn && c.t >= s.turn_ends() { return .Some("too_late") }
+    if try { s.m.apply(c.seat, .Place(c.at))? } is .Err(r) { return .Some(word_of(r)) }
+    s.turns[c.seat] += 1
+    s.turn_since = c.t
+    if s.m.ending.is_some() { s.offer = .None }
+    .None
+}
+
+fn Session.time_out(mut s: Session, c: CommandDto) -> Option<str> {
+    if s.m.ending.is_some() { return .Some("over") }
+    if c.seat >= s.m.players { return .Some("no_such_seat") }
+    if c.t < s.turn_ends() { return .Some("too_early") }
+    s.leave(s.m.turn, .RunOutOfTime)
+}
+
+fn Session.leave(mut s: Session, seat: u64, how: dots.rules.Command) -> Option<str> {
+    let was = s.m.turn
+    if try { s.m.apply(seat, how)? } is .Err(r) { return .Some(word_of(r)) }
+    if s.m.turn != was { s.turn_since = s.now }
+    if s.offer is .Some(o) { if o.seat == seat { s.offer = .None } }
+    // Those who are left may all have accepted already.
+    s.settle_offer()
+    .None
+}
+
+fn Session.make_offer(mut s: Session, c: CommandDto) -> Option<str> {
+    if s.cannot_speak(c.seat) is .Some(reason) { return .Some(reason) }
+    if s.offer.is_some() { return .Some("offer_open") }
+    if s.turns[c.seat] < s.offers_from[c.seat] { return .Some("offer_too_soon") }
+    s.offers_from[c.seat] = s.turns[c.seat] + TURNS_BETWEEN_OFFERS
+    s.offer = .Some(Offer { seat: c.seat, until: c.t + OFFER_MS, accepted: [false; 4] })
+    .None
+}
+
+fn Session.answer(mut s: Session, seat: u64, yes: bool) -> Option<str> {
+    if s.cannot_speak(seat) is .Some(reason) { return .Some(reason) }
+    let .Some(o) = s.offer else { return .Some("no_offer") }
+    if o.seat == seat { return .Some("own_offer") }
+    if !yes {
+        s.offer = .None
+        return .None
+    }
+    if o.accepted[seat] { return .Some("already_accepted") }
+    let accepted = o.accepted
+    accepted[seat] = true
+    s.offer = .Some(Offer { seat: o.seat, until: o.until, accepted })
+    s.settle_offer()
+    .None
+}
+
+fn Session.cannot_speak(s: Session, seat: u64) -> Option<str> {
+    if s.m.ending.is_some() { return .Some("over") }
+    if seat >= s.m.players { return .Some("no_such_seat") }
+    if s.m.standing[seat] != .Playing { return .Some("already_out") }
+    .None
+}
+
+/// Finishes the match when everybody else who still plays has accepted.
+fn Session.settle_offer(mut s: Session) {
+    if s.offer is .Some(o) {
+        let waiting = false
+        for seat in 0..s.m.players {
+            if seat != o.seat && s.m.standing[seat] == .Playing && !o.accepted[seat] { waiting = true }
+        }
+        if !waiting { s.m.agree() }
+    }
+    if s.m.ending.is_some() { s.offer = .None }
+}
