@@ -172,7 +172,7 @@
 
     // Store vector embeddings in S3 for large and durable datasets
     "vector": {
-      "enabled": true,
+      "enabled": false,
       "max_buckets": 10,
       "max_indexes": 5,
 
@@ -523,6 +523,19 @@
     "profile": {
       "verify_jwt": true,
       "static_files": ["./functions/_shared/game.wasm"]
+    }
+  },
+
+  // Hosted projects: what differs from the local one above. The reference is a part of the public
+  // address and not a secret.
+  "remotes": {
+    "dev": {
+      "project_id": "lvieykerqlcqozunyclv",
+      "auth": {
+        "rate_limit": {
+          "anonymous_users": 30
+        }
+      }
     }
   }
 }
