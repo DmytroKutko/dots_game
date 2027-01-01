@@ -30,7 +30,8 @@
 
 | What | Result |
 | --- | --- |
-| Size of the APK | 1.8 MB |
+| Size of the APK | 1.8 MB: 1.3 MB the library, 0.35 MB the font, 0.13 MB Java |
+| Room on the phone after installing | 1.8 MB, the library is not unpacked; 14 KB of data |
 | Cold start | 0.24 s |
 | While a finger moves over the sheet | 120 frames a second |
 | At rest | 24 frames a second |

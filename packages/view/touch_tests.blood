@@ -116,6 +116,22 @@ test "a phone on its side gives the sheet its whole height" {
         let a = s.area()
         assert a.y == 0.0 && a.h == h && a.w >= w * 0.6
         // The small map takes only what the players and the buttons have left.
-        if s.map() is .Some(m) { assert m.w <= PANEL_W && dots.view.kit.list_h(players) + m.h + 2.0 * PANEL_BUTTON < h }
+        if s.map() is .Some(m) { assert m.w <= PANEL_W && s.players_h() + m.h + 2.0 * PANEL_BUTTON < h }
+    }
+}
+
+test "three and four players stand as a grid only where a row has no room" {
+    for (w, h, players, grid) in [
+        (360.0f32, 640.0f32, 2u64, false), (360.0f32, 640.0f32, 3u64, true), (394.0f32, 853.0f32, 4u64, true),
+        (853.0f32, 394.0f32, 2u64, false), (853.0f32, 394.0f32, 4u64, true),
+        (834.0f32, 1194.0f32, 4u64, false), (1194.0f32, 834.0f32, 4u64, false),
+    ] {
+        let s = phone(w, h)
+        let before = s.area()
+        s.play.game.players = players
+        assert s.grid() == grid
+        let a = s.area()
+        // A taller header takes its height from the sheet and nothing else moves.
+        assert a.y + a.h == before.y + before.h
     }
 }

@@ -48,6 +48,17 @@ pub fn Screen.shape(s: dots.view.Screen) -> dots.view.Shape {
 /// Side margin of the bars.
 fn Screen.side(s: dots.view.Screen) -> f32 { if s.shape() == .Wide { SIDE } else if s.w < 600.0 { 12.0 } else { 24.0 } }
 
+/// Whether the players stand as a grid: more than two do not fit in a row of a phone.
+fn Screen.grid(s: dots.view.Screen) -> bool {
+    s.play.game.players > 2 && (s.shape() == .Short || s.shape() == .Tall && s.w < 700.0)
+}
+
+/// Height the players take.
+fn Screen.players_h(s: dots.view.Screen) -> f32 {
+    if s.shape() == .Short { return if s.grid() { dots.view.kit.grid_h(PANEL_W) } else { dots.view.kit.LIST_H } }
+    if s.grid() { dots.view.kit.grid_h(s.w - s.insets.left - s.insets.right - 2.0 * s.side()) } else { HEADER }
+}
+
 /// The sheet in the window.
 pub fn Screen.area(s: dots.view.Screen) -> dots.view.Area {
     let i = s.insets
@@ -57,7 +68,7 @@ pub fn Screen.area(s: dots.view.Screen) -> dots.view.Area {
     } else if s.shape() == .Short {
         Area { x: i.left, y: i.top, w: s.w - i.left - i.right - PANEL_W - 2.0 * PANEL_EDGE, h: s.h - i.top }
     } else {
-        let y = i.top + HEADER + 2.0 * EDGE_Y
+        let y = i.top + s.players_h() + 2.0 * EDGE_Y
         Area { x: 0.0, y, w: s.w, h: s.h - y - BAR - i.bottom }
     }
     Area { w: std.num.max<f32>(a.w, 100.0), h: std.num.max<f32>(a.h, 100.0), ..a }
@@ -74,7 +85,7 @@ fn Screen.map(s: dots.view.Screen) -> Option<ui.Size> {
     let ratio = (sheet.h.to_f32() + 0.6) / (sheet.w.to_f32() + 0.6)
     if s.shape() == .Short {
         // It fills the room that the panel has left, so it is there at any zoom.
-        let used = dots.view.kit.list_h(s.play.game.players) + FACTS_H + 2.0 * PANEL_BUTTON + 5.0 * 8.0 + 2.0 * PANEL_EDGE
+        let used = s.players_h() + FACTS_H + 2.0 * PANEL_BUTTON + 5.0 * 8.0 + 2.0 * PANEL_EDGE
         let h = std.num.min<f32>(s.h - s.insets.top - s.insets.bottom - used, std.f32.round(PANEL_W * ratio))
         return if h < 48.0 { .None } else { .Some(ui.Size { w: std.f32.round(h / ratio), h }) }
     }

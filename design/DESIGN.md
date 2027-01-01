@@ -48,7 +48,7 @@ Default theme: system. The Settings screen switches between System, Light and Da
 Reference sizes: web 1440×900, tablet 834×1194, phone 390×844. The host lobby and rules are taller and scroll.
 
 * **Web:** controls in a left panel, sheet or form on the right. During play the players are on top and the sheet fills the width.
-* **Tablet and phone:** controls stack around the sheet. During play a minimap shows the visible part, and the confirm bar stays at the bottom.
+* **Tablet and phone:** controls stack around the sheet. During play a minimap shows the visible part, and the confirm bar stays at the bottom. Three and four players stand on a phone as a grid of two columns, not in one row as in the picture: whole names fit that way. A phone on its side has the sheet over the whole height and a panel on the right.
 
 ## Screens
 

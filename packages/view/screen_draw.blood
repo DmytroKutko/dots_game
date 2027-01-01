@@ -26,8 +26,9 @@ pub fn draw(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>) {
             .Tall => v.col("match", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: i.top, right: 0.0, bottom: 0.0 } }) { mut v =>
                 let side = s.side()
                 let pad = ui.Insets { left: i.left + side, top: EDGE_Y, right: i.right + side, bottom: EDGE_Y }
-                v.row("header", ui.Box { h: .Fixed { pt: HEADER + 2.0 * EDGE_Y }, align: .Center, pad }) { mut v =>
-                    seats(s, mut v, p, s.w - pad.left - pad.right)
+                v.row("header", ui.Box { h: .Fixed { pt: s.players_h() + 2.0 * EDGE_Y }, align: .Center, pad }) { mut v =>
+                    let room = s.w - pad.left - pad.right
+                    if s.grid() { grid(s, mut v, p, room) } else { seats(s, mut v, p, room) }
                 }
                 sheet_box(s, mut v, p, a)
                 let low = ui.Insets { left: pad.left, top: (BAR - BAR_BUTTON) * 0.5, right: pad.right, bottom: (BAR - BAR_BUTTON) * 0.5 + i.bottom }
@@ -73,7 +74,7 @@ fn panel(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pa
     let now: f32 = if s.calm { 0.0 } else { s.now }
     v.col("panel", ui.Box { w: .Fixed { pt: PANEL_W + 2.0 * PANEL_EDGE }, h: .Fixed { pt: h }, justify: .SpaceBetween, pad }) { mut v =>
         v.col("top", ui.Box { w: .Fixed { pt: PANEL_W }, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            dots.view.kit.players_list(mut v, p, "players", s.seats().view_of(), s.leader(), PANEL_W, now, s.t(0))
+            if s.grid() { grid(s, mut v, p, PANEL_W) } else { dots.view.kit.players_list(mut v, p, "players", s.seats().view_of(), s.leader(), PANEL_W, now, s.t(0)) }
             let font = ui.Font.aligned(15.0, dots.view.kit.REG, .Center)
             v.text_box("facts", dots.view.kit.fit(facts(s.play.game), font, PANEL_W), .Fixed { pt: PANEL_W }, .Fixed { pt: FACTS_H }, v.style(ui.Style { font, color: .Some(p.ink), text_trim: .Cap, opacity: s.t(1) }))
             if s.map() is .Some(size) { small_map(s, mut v, p, size) }
@@ -88,6 +89,10 @@ fn panel(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pa
             }
         }
     }
+}
+
+fn grid(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, wide: f32) {
+    dots.view.kit.players_grid(mut v, p, "players", s.seats().view_of(), s.leader(), wide, if s.calm { 0.0 } else { s.now }, s.t(0))
 }
 
 fn Screen.seats(s: dots.view.Screen) -> Vec<dots.view.kit.Seat> {
