@@ -24,7 +24,7 @@ if ! (cd "$source" && sha256sum --check --status <<< "$sums" 2> /dev/null); then
 fi
 
 blood build dots.web --target wasm32-unknown-unknown --emit cdylib --release -o "$out/game.wasm"
-cp hosts/web/shell/index.html hosts/web/shell/shell.js "$source/abi.js" "$source/trap.js" "$source/window.js" "$out/"
+cp hosts/web/shell/* "$source/abi.js" "$source/trap.js" "$source/window.js" "$out/"
 cp "$source/shaders.wgsl.inc" "$out/ui.wgsl"
 cp assets/fonts/* "$out/fonts/"
 

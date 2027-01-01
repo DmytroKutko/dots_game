@@ -14,5 +14,5 @@ Package {
         symbols: ["blood_win_system_appearance", "blood_win_hwnd_for_host", "IsIconic"]
         windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
     }
-    windows: Windows { product: "Крапки", description: "Крапки" }
+    windows: Windows { icon: "assets/dots.ico", product: "Крапки", description: "Крапки" }
 }
