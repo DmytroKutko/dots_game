@@ -1,0 +1,33 @@
+/// Positions drawn as text for the tests: `.` is a free point, `a`..`d` are dots of seats 0..3.
+namespace dots.rules
+
+fn drawn(players: u64, rows: [str]) -> Match {
+    let m = Match.new(Sheet { w: rows[0].len(), h: rows.len }, players)
+    for y in 0..rows.len {
+        for x in 0..rows[0].len() {
+            let c = rows[y].byte(x)
+            if c != 46u8 { m.position.put((c - 97u8).to_u64(), m.position.sheet.at(x, y)) }
+        }
+    }
+    m
+}
+
+fn spot(m: Match, x: u64, y: u64) -> u64 { m.position.sheet.at(x, y) }
+
+/// Places a dot for `seat` out of turn.
+fn place(mut m: Match, seat: u64, x: u64, y: u64) -> Outcome fails { Refusal } {
+    m.turn = seat
+    m.apply(seat, .Place(m.position.sheet.at(x, y)))?
+}
+
+/// The contour is exactly these points in this order, wherever it starts.
+fn runs_through(m: Match, t: u64, want: [(u64, u64)]) -> bool {
+    let got = m.territories[t].outline.clone()
+    if got.len() != want.len { return false }
+    for shift in 0..want.len {
+        let same = true
+        for i in 0..want.len { if got[(i + shift) % want.len] != spot(m, want[i].0, want[i].1) { same = false } }
+        if same { return true }
+    }
+    false
+}

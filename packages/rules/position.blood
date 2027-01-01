@@ -1,0 +1,91 @@
+/// What lies on the sheet: dots, captured land and protected borders. Says who connects with whom.
+namespace dots.rules
+
+/// In the three `Vec<u8>` a seat is written as seat + 1, and 0 means nobody.
+pub struct Position {
+    pub sheet: dots.rules.Sheet
+    /// Whose dot is here.
+    pub dots: Vec<u8>
+    /// Whose territory strictly contains this point. Protected dots of others inside it keep 0.
+    pub land: Vec<u8>
+    /// The dot is part of a territory's border and can no longer be captured.
+    pub fixed: Vec<bool>
+    /// Per square: whose border runs along one of its diagonals. Nobody else connects across it.
+    priv crossed: Vec<u8>
+    /// Points where a dot may still be placed.
+    pub free: u64
+}
+
+fn mark_of(seat: u64) -> u8 { (seat + 1).to_u8() }
+
+pub fn Position.new(sheet: dots.rules.Sheet) -> dots.rules.Position {
+    let n = sheet.points()
+    Position { sheet, dots: Vec.filled(n, 0u8), land: Vec.filled(n, 0u8), fixed: Vec.filled(n, false), crossed: Vec.filled(n, 0u8), free: n }
+}
+
+pub fn Position.is_free(p: dots.rules.Position, at: u64) -> bool { at < p.sheet.points() && p.dots[at] == 0 && p.land[at] == 0 }
+
+/// A dot of `seat` that nobody captured.
+pub fn Position.is_live(p: dots.rules.Position, seat: u64, at: u64) -> bool {
+    let me = mark_of(seat)
+    p.dots[at] == me && (p.land[at] == 0 || p.land[at] == me)
+}
+
+pub fn Position.is_captured(p: dots.rules.Position, at: u64) -> bool {
+    p.dots[at] != 0 && p.land[at] != 0 && p.land[at] != p.dots[at]
+}
+
+/// Somebody else's loose dot, which `seat` could take by surrounding it.
+pub fn Position.is_prey(p: dots.rules.Position, seat: u64, at: u64) -> bool {
+    p.dots[at] != 0 && p.dots[at] != mark_of(seat) && p.land[at] == 0 && !p.fixed[at]
+}
+
+/// The neighbour of `at` in direction `d`, if it is a live dot of `seat` and the line to it is open.
+/// The point `at` itself is not looked at, so this also answers "what if a dot stood here".
+pub fn Position.link(p: dots.rules.Position, seat: u64, at: u64, d: u64) -> Option<u64> {
+    let .Some(to) = p.sheet.near(at, d) else { return .None }
+    if !p.is_live(seat, to) { return .None }
+    if d % 2 == 1 && !p.may_cross(seat, p.sheet.square(at, d)) { return .None }
+    .Some(to)
+}
+
+fn Position.may_cross(p: dots.rules.Position, seat: u64, square: u64) -> bool {
+    p.crossed[square] == 0 || p.crossed[square] == mark_of(seat)
+}
+
+/// How many separate groups of `seat` a dot at `at` would join. Below two it cannot close a contour:
+/// one group around the point already had the same walls without it.
+pub fn Position.joins(p: dots.rules.Position, seat: u64, at: u64) -> u64 {
+    let on: [bool; 8] = [false; 8]
+    for d in 0..8 { on[d] = p.link(seat, at, d).is_some() }
+    let n: u64 = 0
+    for d in 0..8 {
+        // A group starts where the previous direction is empty. Straight neighbours also touch
+        // each other across an empty corner.
+        let joined = on[(d + 7) % 8] || (d % 2 == 0 && on[(d + 6) % 8])
+        if on[d] && !joined { n += 1 }
+    }
+    n
+}
+
+fn Position.put(mut p: dots.rules.Position, seat: u64, at: u64) {
+    p.dots[at] = mark_of(seat)
+    p.free -= 1
+}
+
+/// Gives a region to `seat`: closes its points and protects its outline.
+fn Position.claim(mut p: dots.rules.Position, seat: u64, r: dots.rules.Region) {
+    let me = mark_of(seat)
+    for at in r.points {
+        if p.land[at] != 0 || (p.fixed[at] && p.dots[at] != me) { continue }
+        if p.dots[at] == 0 { p.free -= 1 }
+        p.land[at] = me
+    }
+    for i in 0..r.outline.len() {
+        let a = r.outline[i]
+        let b = r.outline[(i + 1) % r.outline.len()]
+        p.fixed[a] = true
+        let (ax, ay, bx, by) = (p.sheet.x(a), p.sheet.y(a), p.sheet.x(b), p.sheet.y(b))
+        if ax != bx && ay != by { p.crossed[p.sheet.at(std.num.min<u64>(ax, bx), std.num.min<u64>(ay, by))] = me }
+    }
+}

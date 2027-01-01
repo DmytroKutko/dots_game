@@ -1,0 +1,125 @@
+/// One match: whose turn it is, what a command does, who wins. Commands in, outcomes out; the same
+/// commands always give the same match, on every device and on the server.
+namespace dots.rules
+
+pub const SEATS: u64 = 4
+
+@derive(Copy, Eq, Show) pub enum Command { Place(u64), Surrender, RunOutOfTime }
+@derive(Copy, Eq, Show) pub enum Refusal { Over, NoSuchSeat, NotYourTurn, AlreadyOut, OffTheSheet, Taken, Closed }
+@derive(Copy, Eq, Show) pub enum Standing { Absent, Playing, Surrendered, OutOfTime }
+@derive(Copy, Eq, Show) pub enum Ending { SheetFull, Agreed, LastStanding }
+
+/// Captured land. `captured`: the dots taken by this very territory, one point of score each.
+/// `swallowed`: a later territory of the same seat contains it, so it is no longer drawn.
+pub struct Territory {
+    pub seat: u64
+    pub outline: Vec<u64>
+    pub inside: Vec<u64>
+    pub captured: Vec<u64>
+    pub swallowed: bool = false
+}
+
+/// `territories`: numbers of the new ones in `Match.territories`. They belong to another seat when
+/// the dot was placed in somebody's empty loop.
+pub struct Outcome { pub territories: Vec<u64>, pub over: bool }
+
+pub struct Match {
+    pub position: dots.rules.Position
+    pub players: u64
+    pub turn: u64
+    pub scores: [u64; 4]
+    pub standing: [dots.rules.Standing; 4]
+    pub territories: Vec<dots.rules.Territory>
+    /// Placed dots in order.
+    pub moves: Vec<u64>
+    pub ending: Option<dots.rules.Ending>
+}
+
+/// Seat 0 moves first.
+pub fn Match.new(sheet: dots.rules.Sheet, players: u64) -> dots.rules.Match
+    requires sheet.w >= 3 && sheet.h >= 3 && players >= 2 && players <= 4 {
+    let standing: [Standing; 4] = [.Absent; 4]
+    for s in 0..players { standing[s] = .Playing }
+    Match { position: Position.new(sheet), players, turn: 0, scores: [0; 4], standing, territories: [], moves: [], ending: .None }
+}
+
+/// Does what `seat` asks, or refuses and changes nothing.
+pub fn Match.apply(mut m: dots.rules.Match, seat: u64, command: dots.rules.Command) -> dots.rules.Outcome fails { dots.rules.Refusal } {
+    if m.ending.is_some() { fail .Over }
+    if seat >= m.players { fail .NoSuchSeat }
+    if m.standing[seat] != .Playing { fail .AlreadyOut }
+    match command {
+        .Place(at) => m.place(seat, at)?
+        .Surrender => m.leave(seat, .Surrendered)
+        // Only the player to move has a running clock.
+        .RunOutOfTime => { if seat != m.turn { fail .NotYourTurn }; m.leave(seat, .OutOfTime) }
+    }
+}
+
+/// Everybody accepted the offer to finish now.
+pub fn Match.agree(mut m: dots.rules.Match) { if m.ending.is_none() { m.ending = .Some(.Agreed) } }
+
+fn Match.place(mut m: dots.rules.Match, seat: u64, at: u64) -> dots.rules.Outcome fails { dots.rules.Refusal } {
+    if seat != m.turn { fail .NotYourTurn }
+    if at >= m.position.sheet.points() { fail .OffTheSheet }
+    if m.position.dots[at] != 0 { fail .Taken }
+    if m.position.land[at] != 0 { fail .Closed }
+    let made: Vec<u64> = []
+    let may_close = m.position.joins(seat, at) >= 2
+    m.position.put(seat, at)
+    m.moves.push(at)
+    // The mover comes first: a dot that closes its own capture is protected by it.
+    if may_close { m.capture(seat, mut made) }
+    for k in 1..m.players {
+        let other = (seat + k) % m.players
+        if m.standing[other] == .Playing && m.position.is_prey(other, at) && m.position.is_surrounded(other, at) { m.capture(other, mut made) }
+    }
+    if m.position.free == 0 { m.ending = .Some(.SheetFull) }
+    m.pass_turn()
+    Outcome { territories: made, over: m.ending.is_some() }
+}
+
+fn Match.capture(mut m: dots.rules.Match, seat: u64, mut made: Vec<u64>) {
+    for r in m.position.regions(seat) {
+        let captured = [at for at in r.points if m.position.is_prey(seat, at)]
+        m.position.claim(seat, r)
+        let inside = [at for at in r.points if m.position.land[at] == mark_of(seat)]
+        for t in mut m.territories {
+            if t.seat == seat && !t.swallowed && r.points.contains(t.inside[0]) { t.swallowed = true }
+        }
+        m.scores[seat] += captured.len()
+        made.push(m.territories.len())
+        m.territories.push(Territory { seat, outline: r.outline.clone(), inside, captured })
+    }
+}
+
+fn Match.leave(mut m: dots.rules.Match, seat: u64, how: dots.rules.Standing) -> dots.rules.Outcome {
+    m.standing[seat] = how
+    if m.still_playing() == 1 { m.ending = .Some(.LastStanding) }
+    if m.turn == seat { m.pass_turn() }
+    Outcome { territories: [], over: m.ending.is_some() }
+}
+
+fn Match.pass_turn(mut m: dots.rules.Match) {
+    for k in 1..=m.players {
+        let next = (m.turn + k) % m.players
+        if m.standing[next] == .Playing {
+            m.turn = next
+            return
+        }
+    }
+}
+
+pub fn Match.still_playing(m: dots.rules.Match) -> u64 {
+    let n: u64 = 0
+    for s in 0..m.players { if m.standing[s] == .Playing { n += 1 } }
+    n
+}
+
+/// Seats with the best score among those who did not leave. Several mean a draw; none while playing.
+pub fn Match.winners(m: dots.rules.Match) -> Vec<u64> {
+    if m.ending.is_none() { return [] }
+    let best: u64 = 0
+    for s in 0..m.players { if m.standing[s] == .Playing { best = std.num.max<u64>(best, m.scores[s]) } }
+    [s for s in 0..m.players if m.standing[s] == .Playing && m.scores[s] == best]
+}

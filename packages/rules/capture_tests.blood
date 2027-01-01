@@ -1,0 +1,146 @@
+namespace dots.rules
+
+test "a closed contour captures the dot inside" {
+    let m = drawn(2, ["......", "..a...", ".ab...", "..a...", "......"])
+    let out = place(mut m, 0, 3, 2)?
+    assert out.territories == [0u64] && !out.over
+    assert m.scores == [1, 0, 0, 0]
+    assert runs_through(m, 0, [(2, 1), (3, 2), (2, 3), (1, 2)])
+    assert m.territories[0].captured == [spot(m, 2, 2)]
+    assert m.position.is_captured(spot(m, 2, 2))
+}
+
+test "the score is the exact number of captured dots" {
+    let m = drawn(2, [".......", "..aa...", ".abb...", "..aa...", "......."])
+    let _ = place(mut m, 0, 4, 2)?
+    assert m.scores[0] == 2
+}
+
+test "an open contour and the edge of the paper capture nothing" {
+    let open = drawn(2, ["......", "..a...", ".ab...", "......", "......"])
+    assert place(mut open, 0, 3, 2)?.territories.len() == 0
+    let corner = drawn(2, ["ba...", ".....", "....."])
+    assert place(mut corner, 0, 0, 1)?.territories.len() == 0
+    let edge = drawn(2, [".aba.", ".....", "....."])
+    assert place(mut edge, 0, 2, 1)?.territories.len() == 0
+}
+
+test "a contour may run along the edge" {
+    let m = drawn(2, ["aaa.", "ab..", "aaa."])
+    assert place(mut m, 0, 2, 1)?.territories.len() == 1
+    assert m.territories[0].outline.len() == 8
+}
+
+test "adjoining empty part joins without an inner line and adds no points" {
+    let m = drawn(2, [
+        ".......",
+        ".bb....",
+        "baab...",
+        ".bb.b..",
+        "...b...",
+        ".......",
+    ])
+    // The last dot closes the loop around both dots; the small empty loop beside it belongs too.
+    m.position.dots[spot(m, 1, 1)] = 0
+    m.position.free += 1
+    let _ = place(mut m, 1, 1, 1)?
+    assert m.scores[1] == 2 && m.territories.len() == 1
+    assert runs_through(m, 0, [(1, 1), (2, 1), (3, 2), (4, 3), (3, 4), (2, 3), (1, 3), (0, 2)])
+    assert m.territories[0].inside == [spot(m, 1, 2), spot(m, 2, 2), spot(m, 3, 3)]
+    assert (try { place(mut m, 0, 3, 3)? }) is .Err(.Closed)
+}
+
+test "the smallest triangles belong to the contour" {
+    let m = drawn(2, ["......", "..aa..", ".ab...", "..a...", "......"])
+    let _ = place(mut m, 0, 3, 2)?
+    assert runs_through(m, 0, [(2, 1), (3, 1), (3, 2), (2, 3), (1, 2)])
+}
+
+test "free points inside a territory are closed for everybody" {
+    let m = drawn(2, [".......", "..aaa..", ".ab....", ".a...a.", "..aaa..", "......."])
+    let before = m.position.free
+    let _ = place(mut m, 0, 5, 2)?
+    assert m.position.free == before - 6
+    for seat in 0..2u64 { assert (try { place(mut m, seat, 3, 3)? }) is .Err(.Closed) }
+}
+
+test "an empty loop captures nothing until somebody steps in" {
+    let m = drawn(2, [".....", "..a..", ".a.a.", ".....", "....."])
+    assert place(mut m, 0, 2, 3)?.territories.len() == 0
+    assert m.position.is_surrounded(0, spot(m, 2, 2)) && !m.position.is_surrounded(0, 0)
+    assert place(mut m, 1, 2, 2)?.territories == [0u64]
+    assert m.territories[0].seat == 0 && m.scores == [1, 0, 0, 0]
+}
+
+test "the owner may play in their own empty loop" {
+    let m = drawn(2, [".....", "..a..", ".a.a.", "..a..", "....."])
+    assert place(mut m, 0, 2, 2)?.territories.len() == 0
+    assert m.scores == [0, 0, 0, 0]
+}
+
+test "a loop of a player who is out captures nothing" {
+    let m = drawn(3, [".....", "..a..", ".a.a.", "..a..", "....."])
+    m.turn = 0
+    let _ = m.apply(0, .Surrender)?
+    assert place(mut m, 1, 2, 2)?.territories.len() == 0
+}
+
+test "a dot in an empty loop is safe when it closes its own capture" {
+    let m = drawn(2, [
+        ".........",
+        "...aaa...",
+        "..a.b.a..",
+        ".a.bab.a.",
+        "..a...a..",
+        "...aaa...",
+        ".........",
+    ])
+    // In a real match the loop would already have taken these three.
+    for (x, y) in [(4u64, 2u64), (3u64, 3u64), (5u64, 3u64)] { m.position.fixed[spot(m, x, y)] = true }
+    let _ = place(mut m, 1, 4, 4)?
+    assert m.scores == [0, 1, 0, 0]
+    assert !m.position.is_captured(spot(m, 4, 4))
+    // Any other dot there is lost, and the territory inside keeps its owner.
+    let _ = place(mut m, 1, 6, 3)?
+    assert m.scores == [1, 1, 0, 0]
+    assert m.position.land[spot(m, 4, 3)] == 2 && !m.territories[1].inside.contains(spot(m, 4, 3))
+}
+
+test "who closes first decides, because borders are protected" {
+    let rows: [str; 7] = [".........", "...aaa...", "..a.b.a..", ".a.bab.a.", "..a...a..", "...a.a...", "........."]
+    let inner = drawn(2, rows)
+    let _ = place(mut inner, 1, 4, 4)?
+    assert place(mut inner, 0, 4, 5)?.territories.len() == 0
+    assert inner.scores == [0, 1, 0, 0]
+    let outer = drawn(2, rows)
+    let _ = place(mut outer, 0, 4, 5)?
+    assert outer.scores == [3, 0, 0, 0]
+}
+
+test "captured dots no longer make walls" {
+    let rows: [str; 5] = [".....", "..b..", ".ba..", "..b..", "....."]
+    let live = drawn(2, rows)
+    assert place(mut live, 1, 3, 2)?.territories.len() == 1
+    let lost = drawn(2, rows)
+    lost.position.land[spot(lost, 1, 2)] = 1
+    assert place(mut lost, 1, 3, 2)?.territories.len() == 0
+}
+
+test "nobody connects across a protected border" {
+    let rows: [str; 6] = ["......", "......", "..bb..", ".b.c..", ".bbbb.", "......"]
+    let open = drawn(3, rows)
+    assert place(mut open, 1, 4, 3)?.territories.len() == 1
+    let crossed = drawn(3, rows)
+    crossed.position.crossed[spot(crossed, 3, 2)] = 1
+    assert place(mut crossed, 1, 4, 3)?.territories.len() == 0
+}
+
+test "a larger territory swallows the old one of the same player" {
+    let m = drawn(2, [".......", "..aa...", ".ab.b..", "..aa...", "......."])
+    let _ = place(mut m, 0, 3, 2)?
+    let _ = place(mut m, 0, 4, 1)?
+    let _ = place(mut m, 0, 4, 3)?
+    let _ = place(mut m, 0, 5, 2)?
+    assert m.scores[0] == 2 && m.territories.len() == 2
+    assert m.territories[0].swallowed && !m.territories[1].swallowed
+}

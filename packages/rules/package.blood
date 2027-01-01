@@ -1,0 +1,5 @@
+Package {
+    name: "dots.rules"
+    version: "0.1.0"
+    caps: []
+}
