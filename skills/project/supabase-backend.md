@@ -11,6 +11,9 @@ Applies from `feature/04-server-rules`. The contract is section 7 of the [design
 * Package versions are exact in `deno.json`, and `deno.lock` is committed.
 * Row-level security on every table. Clients read only their own matches and never write directly.
 * A client joins the channel first and then asks for the whole match. A move may arrive before that answer: keep the newer moves, but take the seat and the names from the answer. After a 502, 503 or 504 send the command again with the same id.
+* The access token of the player goes with every join of a channel, also when the connection comes back. With `supabase-js` pass the `accessToken` option: a token set once with `setAuth(token)` is forgotten at the next join, and the player is refused as a stranger.
+* The first join after a project has been asleep may fail with `MissingPartition`. Try again after a second; do not show an error.
+* The hosted project is `remotes.dev` in `supabase/config.jsonc`. To deploy: `./scripts/build-server.sh`, then `npx supabase@3.8.0` with `db push`, `config push` and `functions deploy --use-api`, each with `--remote=<project_id>`. Look at the output of `db push --dry-run` first. Signing in is done by the owner. A hosted project allows 30 new accounts an hour from one address, which is three runs of `play-online.sh`.
 * Nothing runs in the background. The queue moves when a waiting game asks (every 3 seconds; after 15 seconds of silence it is dropped), and a player is online while the game looks at the lobby (every 20 seconds; 45 seconds of silence means offline).
 * `./scripts/play-online.sh` plays whole matches with computer players. It also works with a hosted project: set `API_URL` and `PUBLISHABLE_KEY`.
 * Realtime channels are private. Clients may send presence only. Messages are sent with `realtime.send` in the same transaction that writes the change.
