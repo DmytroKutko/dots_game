@@ -1,0 +1,176 @@
+/// The game in a browser: exports that `shell.js` calls through `window.js` of `ui.web`.
+/// The names and the shapes of the exports belong to `ui.web`.
+namespace dots.web
+
+struct Page {
+    screen: dots.view.Screen
+    surface: ui.web.Surface<dots.view.Msg>
+    last_ns: u64 = 0
+}
+
+/// Our own events beside those of `ui`. `HOST_START`: `a` is a random number; `HOST_THEME`: `a` is 1 for dark.
+const HOST_START: u32 = 1000u32
+const HOST_THEME: u32 = 1001u32
+/// A frame after a pause (a hidden tab) moves the animations by no more than this.
+const LONGEST: f32 = 0.05
+
+fn on(mut s: dots.view.Screen, move msg: dots.view.Msg, move cmds: ui.Cmds<dots.view.Msg>) -> ui.Cmds<dots.view.Msg> {
+    s.hear(msg)
+    move cmds
+}
+
+fn begun(seed: u64) -> dots.view.Screen {
+    dots.view.Screen.new(dots.match.State.new(dots.rules.Sheet.medium(), ["Гравець 1", "Гравець 2"], seed), seed)
+}
+
+@export("open_surface")
+pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
+    let screen = begun(1)
+    screen.w = width
+    screen.h = height
+    screen.calm = reduced
+    std.hot.box_new<Page>(Page { screen, surface: ui.web.Surface.open_with_capacity<dots.view.Msg>(1024, width, height, reduced) })
+}
+
+@export("close_surface")
+pub fn close_surface(handle: u64) -> bool { std.hot.try_box_drop<Page>(handle) }
+
+@export("step_surface")
+pub fn step_surface(handle: u64, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32, mut header: [u32]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let ours = kind == HOST_START || kind == HOST_THEME
+    if kind == HOST_START { s.restart(a.to_u64()) }
+    if kind == HOST_THEME { s.screen.dark = a == 1 }
+    if kind == ui.engine.EV_DOWN { s.screen.hear(.Splash { x: a.to_f32() / 16.0, y: b.to_f32() / 16.0 }) }
+    if kind == 0u32 { s.advance(now_ns) }
+    s.surface.win.invalidate()
+    let h = s.surface.step_with(mut s.screen, now_ns, if ours { 0u32 } else { kind }, mods, a, b, dots.view.draw, on)
+    ui.web.write_header(h, mut header)
+}
+
+fn Page.restart(mut s: dots.web.Page, seed: u64) {
+    let fresh = begun(seed)
+    fresh.w = s.screen.w
+    fresh.h = s.screen.h
+    fresh.calm = s.screen.calm
+    fresh.dark = s.screen.dark
+    s.screen = move fresh
+}
+
+/// One frame of time. Kind 0 comes once per frame of the browser; input comes between.
+fn Page.advance(mut s: dots.web.Page, now_ns: u64) {
+    let dt = if s.last_ns == 0 || now_ns <= s.last_ns { 0.0 } else { std.num.min<f32>((now_ns - s.last_ns).to_f32() / 1000000000.0, LONGEST) }
+    s.last_ns = now_ns
+    s.screen.w = s.surface.win.slab.v.vw
+    s.screen.h = s.surface.win.slab.v.vh
+    s.screen.mx = s.surface.win.eph.pointer_x
+    s.screen.my = s.surface.win.eph.pointer_y
+    s.screen.frame(dt)
+    s.screen.touch.follow(s.surface.win)
+}
+
+/// Text fields. The game has none yet, but `window.js` expects the export.
+@export("edit_surface")
+pub fn edit_surface(handle: u64, id: u64, time_ns: u64, basis: u64, command: u32, anchor: u32, caret: u32, data: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return false }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    s.surface.edit_with(mut s.screen, id, time_ns, basis, command, anchor, caret, data, dots.view.draw, on)
+}
+
+// The browser takes the drawing list by list. `out[0u64..len]` ends the borrow before `defer` puts `s` back.
+@export("read_surface_text")
+pub fn read_surface_text(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_text(mut out[0u64..len])
+}
+
+@export("read_surface_quads")
+pub fn read_surface_quads(handle: u64, mut out: [ui.engine.QuadInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_quads(mut out[0u64..len])
+}
+
+@export("read_surface_tris")
+pub fn read_surface_tris(handle: u64, mut out: [ui.engine.TriInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_tris(mut out[0u64..len])
+}
+
+@export("read_surface_icons")
+pub fn read_surface_icons(handle: u64, mut out: [ui.engine.IconRun]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_icons(mut out[0u64..len])
+}
+
+@export("read_surface_runs")
+pub fn read_surface_runs(handle: u64, mut out: [ui.engine.TextRun]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_runs(mut out[0u64..len])
+}
+
+@export("read_surface_glyphs")
+pub fn read_surface_glyphs(handle: u64, mut out: [ui.engine.GlyphInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_glyphs(mut out[0u64..len])
+}
+
+@export("read_surface_strokes")
+pub fn read_surface_strokes(handle: u64, mut out: [ui.engine.StrokeInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_strokes(mut out[0u64..len])
+}
+
+@export("read_surface_images")
+pub fn read_surface_images(handle: u64, mut out: [ui.engine.ImageInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_images(mut out[0u64..len])
+}
+
+@export("read_surface_clips")
+pub fn read_surface_clips(handle: u64, mut out: [ui.engine.ClipRect]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_clips(mut out[0u64..len])
+}
+
+@export("read_surface_controls")
+pub fn read_surface_controls(handle: u64, mut out: [ui.engine.A11yNode]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_controls(mut out[0u64..len])
+}
+
+@export("read_surface_names")
+pub fn read_surface_names(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_names(mut out[0u64..len])
+}
+
+@export("read_surface_surfaces")
+pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_surfaces(mut out[0u64..len])
+}

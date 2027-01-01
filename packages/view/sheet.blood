@@ -15,7 +15,7 @@ const SLOP: f32 = 6.0
 /// Birth time of things that were never animated.
 const LONG_AGO: f32 = -1000.0
 
-/// Animation state of `Game.zones[k]`; `points` is what "+N" shows at (`x`, `y`), 0 for nothing.
+/// Animation state of `Match.territories[k]`; `points` is what "+N" shows at (`x`, `y`), 0 for nothing.
 @derive(Copy) pub struct Territory { pub seat: u64, pub born: f32, pub gone: f32, pub dur: f32, pub len: f32, pub x: f32, pub y: f32, pub points: u64 }
 
 pub struct Sheet {

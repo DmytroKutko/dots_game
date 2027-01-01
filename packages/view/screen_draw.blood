@@ -7,6 +7,8 @@ const FOOTER: f32 = 44.0
 const GAP: f32 = 14.0
 const TOP: f32 = 16.0
 const ZOOM: f32 = 202.0
+/// The zoom without its percentage, for a phone held upright.
+const ZOOM_SHORT: f32 = 144.0
 /// Narrower windows put the button under the sheet, next to the zoom.
 const NARROW: f32 = 760.0
 
@@ -54,16 +56,16 @@ fn header(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.P
     let room = if narrow { w } else { w - MAIN_W - 20.0 }
     v.row("header", ui.Box { h: .Fixed { pt: HEADER }, justify: .SpaceBetween, align: .Center }) { mut v =>
         dots.view.kit.players(mut v, p, "players", seats.view_of(), s.leader(), room, if s.calm { 0.0 } else { s.now }, s.t(0))
-        if !narrow { main_button(s, mut v, p, 48.0) }
+        if !narrow { main_button(s, mut v, p, MAIN_W, 48.0) }
     }
 }
 
 const MAIN_W: f32 = 186.0
 
 /// Finishing takes two clicks, because a stray one would end the match for everybody.
-fn main_button(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, h: f32) {
+fn main_button(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, w: f32, h: f32) {
     let label = if s.is_over() { "Реванш" } else if s.sure > 0.0 { "Точно завершити?" } else { "Завершити" }
-    dots.view.kit.button(mut v, p, "main", label, .Primary, 16.0, .Fixed { pt: MAIN_W }, h, s.t(1), if s.is_over() { .Again } else { .Finish })
+    dots.view.kit.button(mut v, p, "main", label, .Primary, 16.0, .Fixed { pt: w }, h, s.t(1), if s.is_over() { .Again } else { .Finish })
 }
 
 fn sheet_box(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, w: f32, h: f32) {
@@ -92,19 +94,23 @@ fn reply(move e: ui.InputEvent, w: f32, h: f32) -> ui.Reply<dots.view.Msg> {
 
 fn footer(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, w: f32) {
     let narrow = s.w < NARROW
-    let room = w - ZOOM - 14.0
+    let short = w < MAIN_W + 14.0 + ZOOM
+    let zoom = if short { ZOOM_SHORT } else { ZOOM }
+    let room = w - zoom - 14.0
     v.row("footer", ui.Box { h: .Fixed { pt: FOOTER }, gap: 14.0, align: .Center }) { mut v =>
         if narrow {
-            v.row("left", ui.Box { w: .Fixed { pt: std.num.max<f32>(room, MAIN_W) } }) { mut v => main_button(s, mut v, p, FOOTER) }
+            v.row("left", ui.Box { w: .Fixed { pt: room } }) { mut v => main_button(s, mut v, p, std.num.min<f32>(room, MAIN_W), FOOTER) }
         } else {
             let font = dots.view.kit.font(16.0, dots.view.kit.REG)
             let about = dots.view.kit.fit(summary(s.play.game), font, room)
             v.text_box("about", about, .Fixed { pt: room }, .Fixed { pt: FOOTER }, v.style(ui.Style { font, color: .Some(p.ink), text_trim: .Cap, opacity: s.t(2) }))
         }
-        v.row("zoom", ui.Box { w: .Fixed { pt: ZOOM }, gap: 6.0, align: .Center }) { mut v =>
+        v.row("zoom", ui.Box { w: .Fixed { pt: zoom }, gap: 6.0, align: .Center }) { mut v =>
             dots.view.kit.icon_button(mut v, p, "out", "Віддалити", .Minus, 44.0, s.t(3), .ZoomOut)
-            let percent = "${std.f32.round(s.sheet.zoom * 100.0).to_u64()}%"
-            v.text_box("percent", percent, .Fixed { pt: 52.0 }, .Fixed { pt: 44.0 }, v.style(ui.Style { font: ui.Font.aligned(16.0, dots.view.kit.SEMI, .Center), color: .Some(p.ink), text_trim: .Cap, opacity: s.t(4) }))
+            if !short {
+                let percent = "${std.f32.round(s.sheet.zoom * 100.0).to_u64()}%"
+                v.text_box("percent", percent, .Fixed { pt: 52.0 }, .Fixed { pt: 44.0 }, v.style(ui.Style { font: ui.Font.aligned(16.0, dots.view.kit.SEMI, .Center), color: .Some(p.ink), text_trim: .Cap, opacity: s.t(4) }))
+            }
             dots.view.kit.icon_button(mut v, p, "in", "Наблизити", .Plus, 44.0, s.t(4), .ZoomIn)
             dots.view.kit.icon_button(mut v, p, "fit", "Показати весь листок", .Expand, 44.0, s.t(5), .ZoomFit)
         }
