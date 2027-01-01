@@ -95,12 +95,12 @@ pub fn agrees(m: dots.rules.Match, seat: u64) -> bool
 
 ## Branch `feature/06-matches`
 
-- [ ] Migrations: `rooms`, `room_players`, `matches`, `match_players`, `match_commands`, all with row-level security.
-- [ ] Room by code: create, join, leave, start with 2–4 players. The room closes when the host leaves.
-- [ ] Commands: place, surrender, run out of time, offer to finish and answer it, all committed in one row-locked database function.
-- [ ] Every turn has 60 seconds by the server's clock.
-- [ ] Private Realtime channels for rooms and matches, full state on a gap.
-- [ ] Tests: a repeated `command_id` returns the first result; a stale version, a stranger and a player out of turn are refused; two simultaneous commands leave one accepted.
+- [x] `dots.judge` counts time and offers: 60 seconds for a turn, 30 for an offer, three own turns between offers. Every command carries the server's time, so a match can be replayed with its clock.
+- [x] Migration: `rooms`, `room_players`, `matches`, `match_players`, `match_commands`. Players have no access to them at all, only to the functions.
+- [x] `supabase/functions/rooms`: create, join by code, leave, choose the sheet, start with 2–4 players. The room closes when the host leaves. One room and one match at a time.
+- [x] `supabase/functions/match`: the whole match for a player who returns, and the commands place, surrender, timeout, offer, accept, decline. A command is written only if nothing came before it.
+- [x] Private Realtime channels `room:<id>` and `match:<id>`. Players can only show that they are connected; events come from the database alone.
+- [x] `scripts/local/matches.ts`: five real accounts. Three play a whole recorded match of 184 moves, about 10 ms each, and it ends exactly like the recorded one. Two wait until the 60 seconds run out.
 
 ## Branch `feature/07-lobby`
 

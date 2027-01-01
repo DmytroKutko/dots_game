@@ -158,7 +158,7 @@ New for online play:
 
 **Delivery.** Private Supabase Realtime channels: `match:<id>` and `room:<id>`, readable by members only, and `user:<id>` for invitations. Only the server writes events. Presence shows who is connected. Messages carry the version; on a gap the client fetches the full state. If Realtime is unavailable the client polls every 3 seconds.
 
-**Timer.** The server stores the turn deadline. There is no background process: after the deadline any client in the match sends `timeout`, and the server checks its own clock and applies the rule from section 6. If nobody is connected, the match stays still and is closed as abandoned on the next access after 24 hours.
+**Timer.** The server stores the turn deadline. There is no background process: after the deadline any client in the match sends `timeout`, and the judge compares the server's clock with the turn and applies the rule from section 6. A dot that arrives after the deadline is refused. If nobody is connected, the match stays still and is closed as abandoned on the next access after 24 hours.
 
 **Quick match.** Field 24×16. A match starts at once with four players, or after 30 seconds with two or three. With nobody else, the player may play a local bot match or keep searching.
 
@@ -166,7 +166,7 @@ New for online play:
 
 **Wins.** The counter in the menu is kept on the device and counts wins in all modes, and is not sent anywhere.
 
-**Tables.** `profiles`, `rooms`, `room_players`, `invites`, `queue`, `matches`, `match_players`, `match_commands`. Row-level security on all of them; clients read only what they take part in and write only through functions.
+**Tables.** `profiles`, `rooms`, `room_players`, `invites`, `queue`, `matches`, `match_players`, `match_commands`. Row-level security on all of them. A player reads only their own profile; everything else goes through functions.
 
 **Client network.** The Realtime message protocol is written once in Blood without sockets. Sockets come from the host: Blood `http` with `tls.awslc` on Windows, the browser's `fetch` and `WebSocket` on web. On Android try Blood's own network first, and use the platform's Java network if that fails.
 
