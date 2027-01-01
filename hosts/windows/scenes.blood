@@ -6,6 +6,7 @@ const SCENES: str = "menu, bots, local, leave, result, rules, settings, language
 /// Opens the screen `name`; false when there is none.
 fn stage(mut a: dots.view.App, name: str) -> bool {
     let medium = dots.rules.Sheet.medium()
+    let people: Vec<str> = if a.lang() == .Uk { ["Дмитро", "Олена", "Максим", "Софія"] } else { ["Emma", "Oliver", "Maya", "Leo"] }
     match name {
         "menu" => return true
         "bots" => a.show(.Bots)
@@ -25,19 +26,19 @@ fn stage(mut a: dots.view.App, name: str) -> bool {
         "start" => { a.screen.open(played(medium, ["Гравець 1", "Гравець 2"], 0)); a.show(.Match) }
         "two" => { a.screen.open(played(medium, ["Гравець 1", "Гравець 2"], 70)); a.show(.Match) }
         "three" => { a.screen.open(played(medium, ["Гравець 1", "Найдовше імʼя", "Гравець 3"], 90)); a.show(.Match) }
-        "four" => { a.screen.open(played(medium, ["Дмитро", "Олена", "Максим", "Софія"], 190)); a.show(.Match) }
+        "four" => { a.screen.open(played(medium, move people, 190)); a.show(.Match) }
         "online" => {
-            let play = played(medium, ["Дмитро", "Олена", "Максим", "Софія"], 190)
+            let play = played(medium, move people, 190)
             play.seats = [.Human, .Away, .Away, .Away]
             a.screen.open(move play)
             a.screen.left = 42.0
             a.show(.Match)
         }
         // The largest sheet, played to the last point: as much as there can ever be to draw.
-        "full" => { a.screen.open(played(dots.rules.Sheet.large(), ["Дмитро", "Олена", "Максим", "Софія"], 768)); a.show(.Match) }
-        "leave" => { a.screen.open(played(medium, ["Дмитро", "Олена"], 70)); a.show(.Leave) }
+        "full" => { a.screen.open(played(dots.rules.Sheet.large(), move people, 768)); a.show(.Match) }
+        "leave" => { a.screen.open(played(medium, [people[0].clone(), people[1].clone()], 70)); a.show(.Leave) }
         "result" => {
-            a.screen.open(played(medium, ["Дмитро", "Олена", "Максим", "Софія"], 120))
+            a.screen.open(played(medium, move people, 120))
             a.screen.tell(.Finished)
             a.show(.Result)
         }
