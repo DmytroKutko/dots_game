@@ -60,3 +60,8 @@ jobs:
 
       - name: Check the running server
         run: ./scripts/check-server-local.sh
+
+      # Only the lines about errors and replaced processes: the log is public.
+      - name: Show what the functions complained about
+        if: failure()
+        run: docker logs supabase_edge_runtime_dots_game 2>&1 | grep -iE "error|terminat|limit" | tail -40

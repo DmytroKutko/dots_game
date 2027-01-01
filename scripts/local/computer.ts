@@ -197,10 +197,13 @@ export class Computer {
     );
   }
 
-  /** The server may be restarting its functions. The same id makes it safe to send a command again. */
+  /**
+   * The server replaces the process of a function now and then, and a command that comes at that moment
+   * gets a 500 or a 503. The same id makes it safe to send it again. A mistake of ours would repeat.
+   */
   private async deliver(body: unknown): Promise<Answer> {
     let answer = await ask(this.player, "match", body);
-    for (let i = 0; i < 3 && answer.status >= 502; i++) {
+    for (let i = 0; i < 3 && answer.status >= 500; i++) {
       this.counts.retries++;
       await sleep(300);
       answer = await ask(this.player, "match", body);
