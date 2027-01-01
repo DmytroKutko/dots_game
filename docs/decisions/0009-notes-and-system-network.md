@@ -10,6 +10,10 @@
 | Browser | `fetch` | `localStorage` |
 | Android | `HttpURLConnection` | `SharedPreferences` |
 
+Two more pairs carry an invitation: `copy` puts a link or a code on the clipboard and `copied` says whether it worked; `place` tells where the game opens in a browser and `room` which room a link leads to. A link looks like `https://…/dots_game/#CODE`. The part after `#` never reaches the server of the page.
+
+**On Android** the window announces itself before its View does, and a View that is not attached drops every event. `GameActivity` therefore starts the notes through `View.post`.
+
 **Why.** Every system already has a client with maintained TLS, certificates and proxies. Text crosses the border to C, JavaScript and Java in the same way, so the three hosts need only one small function in each direction. Requests run beside the frames and never stop the picture.
 
 **Price.** A little C, JavaScript and Java. Every note is copied, which does not matter at a few notes a second.

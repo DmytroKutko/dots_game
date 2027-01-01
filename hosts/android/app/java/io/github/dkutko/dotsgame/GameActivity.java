@@ -61,7 +61,8 @@ public final class GameActivity extends Activity {
 
     @Override public void onAttachedToWindow() {
         super.onAttachedToWindow();
-        device.start();
+        // The window tells us first and the View a moment later; until then the View drops every note.
+        game.post(device::start);
         tellTheme();
         fitStatusBar();
     }

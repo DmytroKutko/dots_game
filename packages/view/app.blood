@@ -40,6 +40,12 @@ pub struct App {
     pub nick: str = ""
     pub code: str = ""
     pub seek: str = ""
+    /// Where this game opens in a browser; empty when it does not.
+    pub place: str = ""
+    /// For the host to put on the clipboard.
+    pub copying: Option<str> = .None
+    /// The room of a link that led here, until the player gets there.
+    priv calling: str = ""
     /// Where the player was going when the game asked for a name.
     priv after_nick: dots.view.Page = .Menu
     /// What of the match with the server is already on the sheet.
@@ -195,6 +201,7 @@ fn App.unroll(mut a: dots.view.App) {
 }
 
 fn App.escape(mut a: dots.view.App) {
+    a.calling = ""
     match a.page {
         .Menu => {}
         .Bots | .Local | .Friends => a.go(.Menu)
@@ -225,6 +232,19 @@ fn App.online_to(mut a: dots.view.App, to: dots.view.Page) {
     }
     if to == .Search { a.net(.QuickAsked) }
     a.go(to)
+}
+
+/// A link to a room opened the game.
+pub fn App.called(mut a: dots.view.App, code: str) {
+    let tidy = tidy_code(code)
+    if tidy.len() != 6 { return }
+    a.calling = move tidy
+    a.online_to(.Friends)
+}
+
+/// Whether the host could put the invitation on the clipboard.
+pub fn App.copied(mut a: dots.view.App, done: bool) {
+    a.say(if !done { "Не вдалося скопіювати. Продиктуй другові код." } else if a.place.is_empty() { "Код скопійовано." } else { "Посилання скопійовано. Надішли його другові." })
 }
 
 fn App.sign_in(mut a: dots.view.App) {
@@ -280,8 +300,9 @@ pub fn App.hear(mut a: dots.view.App, move msg: dots.view.Msg) {
             if a.nick.is_empty() || a.online.state.is_busy() && a.online.state.account != .Entering { return }
             if a.nick == a.online.state.name { a.named() } else { a.net(.Named(a.nick.clone())) }
         }
-        .Code(text) => { a.code = tidy_code(text); a.net(.TroubleSeen) }
-        .EnterRoom => { if a.code.len() == 6 { a.net(.RoomEntered(a.code.clone())) } }
+        // The field keeps exactly what was typed: a keyboard loses letters when its text changes under it.
+        .Code(text) => { a.code = if text.len() > LONGEST_LINK { tidy_code(text) } else { move text }; a.net(.TroubleSeen) }
+        .EnterRoom => { let code = tidy_code(a.code); if code.len() == 6 { a.net(.RoomEntered(move code)) } }
         .Accept(code) => a.net(.RoomEntered(move code))
         .Decline(code) => a.net(.InviteDeclined(move code))
         .CreateRoom => a.net(.RoomAsked(sheet_at(a.setup.sheet)))
@@ -290,6 +311,7 @@ pub fn App.hear(mut a: dots.view.App, move msg: dots.view.Msg) {
         .Invite(name) => a.net(.Invited(move name))
         .RoomSheet(i) => { a.setup.sheet = std.num.min<u64>(i, 2); a.net(.SheetPicked(sheet_at(i))) }
         .StartRoom => a.net(.RoomStarted)
+        .CopyInvite => { if a.online.state.room is .Some(r) { a.copying = .Some(invitation(a.place, r.code)) } }
         .PickTheme(i) => a.settings.send(dots.settings.Event.ThemePicked(match i { 0 => .System, 1 => .Light, _ => .Dark }), dots.settings.reduce)
         .PickEffects(i) => a.settings.send(dots.settings.Event.EffectsPicked(match i { 0 => .System, 1 => .Full, _ => .Calm }), dots.settings.reduce)
         // Whatever is pressed on the sheet.
@@ -352,10 +374,18 @@ fn App.give_up(mut a: dots.view.App) {
 
 fn sheet_at(i: u64) -> dots.rules.Sheet { match i { 0 => dots.rules.Sheet.small(), 1 => dots.rules.Sheet.medium(), _ => dots.rules.Sheet.large() } }
 
-/// Codes have six Latin letters and digits; small letters, spaces and dashes do not matter.
+const LONGEST_LINK: u64 = 200
+
+/// What a friend gets: a link that opens the room in a browser, or the bare code.
+fn invitation(place: str, code: str) -> str { if place.is_empty() { code.clone() } else { "$place#$code" } }
+
+/// Codes have six Latin letters and digits; small letters, spaces and dashes do not matter. A whole link
+/// may be pasted too: its code comes after the `#`.
 fn tidy_code(text: str) -> str {
     let out = ""
-    for i in 0..text.len() {
+    let from: u64 = 0
+    for i in 0..text.len() { if text.byte(i) == 35u8 { from = i + 1 } }
+    for i in from..text.len() {
         let c = text.byte(i)
         let up = if c >= 97u8 && c <= 122u8 { c - 32u8 } else { c }
         if out.len() < 6 && (up >= 65u8 && up <= 90u8 || up >= 48u8 && up <= 57u8) { out.push_char(std.text.Char(up.to_u32())) }
@@ -400,6 +430,10 @@ fn App.follow(mut a: dots.view.App, dt: f32) {
     let state = a.online.state.account
     if a.page == .Nickname && state == .Ready && a.online.state.name == a.nick && !a.nick.is_empty() && a.online.state.trouble.is_none() && !a.online.state.is_busy() && a.since > 0.4 { a.named(); return }
     if state == .Nameless && (a.page == .Search || a.page == .Friends || a.page == .Room) { a.after_nick = if a.page == .Search { .Search } else { .Friends }; a.go(.Nickname); return }
+    if a.page == .Friends && state == .Ready && !a.calling.is_empty() {
+        a.code = std.mem.replace(mut a.calling, "")
+        a.net(.RoomEntered(a.code.clone()))
+    }
     if a.page == .Friends && a.online.state.room.is_some() { a.go(.Room); return }
     // A room also goes away when its match starts, and the match is known only a moment later.
     a.roomless = if a.page == .Room && a.online.state.room.is_none() && a.online.state.live.is_none() && !a.online.state.is_busy() { a.roomless + dt } else { 0.0 }

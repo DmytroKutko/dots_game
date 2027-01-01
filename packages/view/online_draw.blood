@@ -96,6 +96,7 @@ fn friends(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pal
     let probe = a.plan(0.0, 0.0)
     let invites = a.online.state.invites
     let low = a.is_squeezed(p) && a.screen.shape() == .Short
+    let whole = tidy_code(a.code).len() == 6
     let form = 20.0 + 26.0 + 14.0 + (if invites.len() > 0 { invites.len().to_f32() * 68.0 } else { 48.0 }) + 20.0
     let n = a.plan(stacked(dots.view.kit.heading_h(probe.most) + 58.0 + 2.0 + CAPTION + dots.view.kit.FIELD_H + 52.0 + NOTE_H, 7), form)
     a.page(mut v, "friends", n, { mut v => a.top(mut v, p, n, "Збери друзів", "Гра з друзями", "Назад до меню") }, { mut v =>
@@ -103,8 +104,7 @@ fn friends(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pal
         if !low { dots.view.kit.button(mut v, p, "create", "Створити кімнату", .Primary, 18.0, .Fill, if n.shape == .Short { 50.0 } else { 58.0 }, a.t(2), .CreateRoom) }
         if n.shape != .Short { v.rect("rule", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { bg: .Some(p.ink), opacity: a.t(3) }) }) }
         if !low { dots.view.kit.line(mut v, "or", "Або увійди за кодом", dots.view.kit.font(16.0, dots.view.kit.SEMI), CAPTION, p.ink, n.panel, a.t(3)) }
-        dots.view.kit.input(mut v, p, "code", "Код кімнати", a.code, dots.view.kit.Line { size: 24.0, t: a.t(3) }, typed_code, if a.code.len() == 6 { .Some(.EnterRoom) } else { .None })
-        let whole = a.code.len() == 6
+        dots.view.kit.input(mut v, p, "code", "Код кімнати", a.code, dots.view.kit.Line { size: 24.0, t: a.t(3) }, typed_code, if whole { .Some(.EnterRoom) } else { .None })
         dots.view.kit.button(mut v, p, "enter", "Увійти в кімнату", .Outline, 17.0, .Fill, 52.0, if whole { a.t(4) } else { 0.45 * a.t(4) }, .EnterRoom)
         a.note(mut v, p, n.panel, "")
     }, { mut v => a.form(mut v, p, n) { mut v, w =>
@@ -119,6 +119,12 @@ fn friends(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pal
             }
         }
     } })
+}
+
+/// The size of a room code and its width. A code is always whole: a wide one gets smaller instead.
+fn code_size(code: str, most: f32, room: f32) -> (f32, f32) {
+    let wide = dots.view.kit.measure(code, dots.view.kit.font(most, dots.view.kit.BOLD)) + 4.0
+    if wide <= room { (most, wide) } else { (most * (room - 4.0) / (wide - 4.0), room) }
 }
 
 fn room(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
@@ -136,7 +142,12 @@ fn room(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palett
         a.head(mut v, p, n, if hosting { "Запроси гравців" } else { "Чекаємо старту" }, n.most)
         if low && n.shape == .Tall { return }
         if n.shape != .Short { dots.view.kit.line(mut v, "label", "Код кімнати", dots.view.kit.font(16.0, dots.view.kit.REG), CAPTION, p.ink, n.panel, a.t(2)) }
-        dots.view.kit.line(mut v, "code", code, dots.view.kit.font(if n.shape == .Short { 36.0 } else { 44.0 }, dots.view.kit.BOLD), if n.shape == .Short { 48.0 } else { 62.0 }, p.ink, n.panel, a.t(2))
+        let high: f32 = if n.shape == .Short { 48.0 } else { 62.0 }
+        v.row("code", ui.Box { h: .Fixed { pt: high }, gap: 10.0, align: .Center }) { mut v =>
+            let (size, wide) = code_size(code, if n.shape == .Short { 36.0 } else { 44.0 }, n.panel - 54.0)
+            dots.view.kit.line(mut v, "code", code, dots.view.kit.font(size, dots.view.kit.BOLD), high, p.ink, wide, a.t(2))
+            dots.view.kit.icon_button(mut v, p, "copy", "Скопіювати запрошення", .Copy, 44.0, a.t(3), .CopyInvite)
+        }
         let sheet: u64 = if o.room is .Some(r) { if r.sheet == dots.rules.Sheet.small() { 0 } else if r.sheet == dots.rules.Sheet.large() { 2 } else { 1 } } else { 1 }
         if hosting {
             a.choice(mut v, p, "size", "Розмір листка", SHEETS, sheet, 3, room_sheet)

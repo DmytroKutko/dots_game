@@ -6,6 +6,7 @@ Package {
         Dep { name: "dots.match", caps: [] }
         Dep { name: "dots.rules", caps: [] }
         Dep { name: "dots.bot", caps: [] }
+        Dep { name: "dots.online" }
         Dep { name: "dots.view" }
         Dep { name: "dots.bridge" }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

@@ -5,9 +5,13 @@
 /// From the game:
 ///   ask     id, path, token, body    send POST with JSON to the server
 ///   keep    settings                 keep this text on the device
+///   copy    text                     put it on the clipboard
 /// To the game:
 ///   answer  id, status, body         status 0 means that there was no answer
 ///   kept    settings                 what was kept the last time, once, at the start
+///   place   address                  where the game opens in a browser, for links to rooms
+///   room    code                     a link to this room opened the game
+///   copied  1 or 0                   whether the text is on the clipboard
 namespace dots.bridge
 
 /// Everything the game wants from the host since the last call.
@@ -17,6 +21,7 @@ pub fn take(mut a: dots.view.App) -> Vec<str> {
         match move effect { .Save(settings) => out.push("keep\n${write_settings(settings)}") }
     }
     for r in move std.mem.replace(mut a.requests, []) { out.push("ask\n${r.id}\n${r.path}\n${r.token}\n${r.body}") }
+    if move std.mem.replace(mut a.copying, .None) is .Some(text) { out.push("copy\n$text") }
     move out
 }
 
@@ -25,6 +30,9 @@ pub fn give(mut a: dots.view.App, note: str) {
     let (kind, rest) = cut(note)
     match kind {
         "kept" => a.adopt(read_settings(rest))
+        "place" => { a.place = rest }
+        "room" => a.called(rest)
+        "copied" => a.copied(rest == "1")
         "answer" => {
             let (id, tail) = cut(rest)
             let (status, body) = cut(tail)

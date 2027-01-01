@@ -44,20 +44,31 @@ export async function openNotes({ exports: e, handle }) {
     }
     arrived.push(`answer\n${id}\n${status}\n${text}`)
   }
+  const copy = text => navigator.clipboard.writeText(text).then(() => arrived.push('copied\n1'), () => arrived.push('copied\n0'))
+  // A link to a room ends with `#CODE`. It is used once: after a reload the player decides anew.
+  const enter = () => {
+    if (location.hash.length < 2) return
+    arrived.push(`room\n${location.hash.slice(1)}`)
+    history.replaceState(null, '', location.pathname + location.search)
+  }
   // Answers wait for the next frame, so that the game is never entered twice at once.
   const arrived = []
 
   return {
     start() {
+      give(`place\n${location.origin}${location.pathname}`)
       let kept = null
       try { kept = localStorage.getItem(key) } catch { /* a private window may refuse */ }
       if (kept) give(`kept\n${kept}`)
+      enter()
+      addEventListener('hashchange', enter)
     },
     carry() {
       while (arrived.length) give(arrived.shift())
       for (let note = take(); note; note = take()) {
         const [kind, ...rest] = note.split('\n')
         if (kind === 'ask') ask(rest[0], rest[1], rest[2], rest.slice(3).join('\n'))
+        if (kind === 'copy') copy(rest.join('\n'))
         if (kind === 'keep') {
           try { localStorage.setItem(key, rest.join('\n')) } catch { /* the choice holds until the page closes */ }
         }

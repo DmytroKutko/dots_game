@@ -33,3 +33,12 @@ test "unknown words in the kept text become the defaults" {
     assert read_settings(r#"{"name":"Оля","theme":"neon","effects":"calm","new":1}"#) == dots.settings.Settings { name: "Оля", effects: .Calm }
     assert read_settings("") == dots.settings.Settings {}
 }
+
+test "a link to a room leads there by way of the name" {
+    let a = dots.view.App.new(1)
+    give(mut a, "room\nx-1")
+    assert !a.has_back()
+    give(mut a, "room\nab2-cd3")
+    for _ in 0..90 { a.frame(1.0 / 60.0) }
+    assert a.page == .Nickname
+}

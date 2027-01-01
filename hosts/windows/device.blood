@@ -7,7 +7,7 @@ extern service Net {
 }
 
 /// Which server the game talks to: `server.json` beside it, written by scripts/server-env.sh.
-@derive(std.Json) struct Server { env: str = "", url: str = "", key: str = "" }
+@derive(std.Json) struct Server { env: str = "", url: str = "", key: str = "", page: str = "" }
 
 struct Device {
     server: dots.windows.Server
@@ -36,14 +36,16 @@ fn Device.file(d: dots.windows.Device) -> str { std.path.join_in(std.path.host_f
 
 /// Gives the game what was kept the last time.
 fn Device.start(d: dots.windows.Device, mut a: dots.view.App) needs { std.sys.Fs } {
+    dots.bridge.give(mut a, "place\n${d.server.page}")
     if !d.dir.is_empty() { dots.bridge.give(mut a, "kept\n${read(d.file())}") }
 }
 
 /// Carries notes both ways, see `dots.bridge`.
-fn Device.carry(d: dots.windows.Device, mut a: dots.view.App) needs { Net, std.sys.Fs, std.sys.Stdio } {
+fn Device.carry(d: dots.windows.Device, mut a: dots.view.App, window: u64) needs { Net, ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
     for note in move dots.bridge.take(mut a) {
         if note.starts_with("keep\n") { d.keep(note[5..note.len()]) }
         if note.starts_with("ask\n") { d.ask(mut a, note) }
+        if note.starts_with("copy\n") { dots.bridge.give(mut a, if ui.engine.host_clipboard_write(window, note[5..note.len()]) { "copied\n1" } else { "copied\n0" }) }
     }
     let words: [u64; 3] = [0u64; 3]
     let nothing: Vec<u8> = Vec.filled(0, 0u8)
