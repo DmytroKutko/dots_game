@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds build/android/dots.apk, one file for every 64-bit ARM phone and tablet from Android 9.
 # Needs the Android SDK with its NDK, and Java 17. Gradle is not used: there are a few Java files and no
-# libraries. The APK is signed with the debug key, so it is for trying out, not for publishing.
+# libraries. The APK is signed with the debug key, so it is for trying out;
+# a release signs build/android/aligned.apk with scripts/sign-android.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,8 +38,11 @@ blood build dots.android --target android-arm64 --emit cdylib --release -o "$out
 cp assets/fonts/* "$out/stage/assets/fonts/"
 ./scripts/server-env.sh "${DOTS_ENV:-dev}" "$out/stage/assets"
 "$tools/aapt2" compile --dir "$app/res" -o "$out/res.zip"
+# A debuggable game lets a computer look inside it, so only builds for the local server are.
+debug=(--debug-mode)
+if [[ "${DOTS_ENV:-dev}" == prod ]]; then debug=(); fi
 "$tools/aapt2" link "$out/res.zip" -I "$platform" --manifest "$app/AndroidManifest.xml" \
-  --version-name "$name" --version-code "$code" --java "$out/gen" --debug-mode -o "$out/base.apk"
+  --version-name "$name" --version-code "$code" --java "$out/gen" "${debug[@]}" -o "$out/base.apk"
 javac -nowarn -Xlint:none -source 17 -target 17 -classpath "$platform" -d "$out/classes" \
   $(find "$app/java" "$out/gen" "$view/java" -name '*.java')
 d8="java -cp $tools/lib/d8.jar com.android.tools.r8.D8"

@@ -49,4 +49,4 @@ The whole game: offline and online, on the three platforms.
 - [x] `feature/12-publish`: the server and the web game are published from `main`.
 - [x] `feature/13-connection`: a lost connection, four players, copying the code, a link to a room.
 - [x] `feature/14-languages`: English, Polish, German, Spanish, French and Italian.
-- [ ] `feature/15-release`: a signed APK, a Windows archive, a list of checks by hand.
+- [x] `feature/15-release`: a signed APK, a Windows archive, a list of checks by hand.
