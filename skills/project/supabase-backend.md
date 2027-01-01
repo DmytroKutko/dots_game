@@ -10,6 +10,8 @@ Applies from `feature/04-server-rules`. The contract is section 7 of the [design
 * The local ports start with 55, so another local project can run beside this one.
 * Package versions are exact in `deno.json`, and `deno.lock` is committed.
 * Row-level security on every table. Clients read only their own matches and never write directly.
+* Nothing runs in the background. The queue moves when a waiting game asks (every 3 seconds; after 15 seconds of silence it is dropped), and a player is online while the game looks at the lobby (every 20 seconds; 45 seconds of silence means offline).
+* `./scripts/play-online.sh` plays whole matches with computer players. It also works with a hosted project: set `API_URL` and `PUBLISHABLE_KEY`.
 * Realtime channels are private. Clients may send presence only. Messages are sent with `realtime.send` in the same transaction that writes the change.
 * SQL refuses with `private.refuse('reason')`; the function turns it into an answer with that reason. Any other database error is ours and becomes a 500.
 * Accounts are anonymous and hold only a name. Anonymous players have the `authenticated` role, so a policy must always name the owner.
