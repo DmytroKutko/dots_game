@@ -1,0 +1,43 @@
+namespace dots.settings
+
+/// Keeps nothing and always refuses.
+layer SettingsRepository.Broken: SettingsRepository {
+    fn load() -> dots.settings.Settings fails { dots.settings.SettingsError } { fail .Damaged }
+    fn save(settings: dots.settings.Settings) fails { dots.settings.SettingsError } { let _ = settings; fail .Unavailable }
+}
+
+test "picking a theme saves the new settings" {
+    let s = State {}
+    assert reduce(mut s, .ThemePicked(.Dark)) == [Effect.Save(Settings { theme: .Dark })]
+    assert s.settings.theme == .Dark
+}
+
+test "picking the same theme again saves nothing" {
+    let s = State {}
+    assert reduce(mut s, .ThemePicked(.System)).len() == 0
+}
+
+test "a name is one tidy line of at most twenty characters" {
+    assert tidy("  Оля\n\t ") == "Оля"
+    assert tidy("Оле\nна") == "Олена"
+    assert tidy("абвгґдеєжзиіїйклмнопрст") == "абвгґдеєжзиіїйклмноп"
+    assert tidy("   ") == ""
+}
+
+test "unreadable settings fall back to the defaults" {
+    provide { SettingsRepository.Broken } {
+        let s = State { settings: Settings { theme: .Dark } }
+        let _ = reduce(mut s, perform(.Load))
+        assert s.settings == Settings {}
+    }
+}
+
+test "a failed save keeps the choice and is remembered" {
+    provide { SettingsRepository.Broken } {
+        let store: dots.store.Store<State, Effect> = dots.store.Store.new(State {})
+        store.send(Event.Renamed("Оля"), reduce)
+        for effect in move store.take() { store.send(perform(move effect), reduce) }
+        assert store.state.settings.name == "Оля"
+        assert store.state.unsaved
+    }
+}
