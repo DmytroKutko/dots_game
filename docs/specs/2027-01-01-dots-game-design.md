@@ -148,7 +148,7 @@ New for online play:
 
 ## 7. Online play
 
-**Identity.** One anonymous Supabase account per device, created silently on first online use and reused afterwards. It stores only the player's name, which is unique so that friends can find it and can be changed. No email, password or anything else. Removing the game or its data loses the account.
+**Identity.** One anonymous Supabase account per device, created silently on first online use and reused afterwards. It stores only the player's name, which is unique so that friends can find it and can be changed. Names that differ only in capital letters are the same name; a name has at most 20 characters and nothing invisible. No email, password or anything else. Removing the game or its data loses the account.
 
 **Authority.** The server decides. A client sends a command with `match_id`, `expected_version` and a unique `command_id`; the function loads the match, runs the Blood module, and commits inside one row-locked database function. A repeated `command_id` returns the earlier result; a stale version returns the current state.
 
