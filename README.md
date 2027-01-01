@@ -7,9 +7,9 @@
 **The pen-and-paper classic, alive on every screen.**<br>
 Surround the other dots, take them, and watch your own.
 
-[![Play in the browser](https://img.shields.io/badge/Play_in_the_browser-1D4ED8?style=for-the-badge&logo=googlechrome&logoColor=white)](https://dmytrokutko.github.io/dots_game/)
-[![Download for Android](https://img.shields.io/badge/Android-APK-0B7A3E?style=for-the-badge&logo=android&logoColor=white)](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk)
-[![Download for Windows](https://img.shields.io/badge/Windows-ZIP-7C2FC9?style=for-the-badge)](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-windows.zip)
+<a href="https://dmytrokutko.github.io/dots_game/"><img src="docs/media/button-play.png" height="44" alt="Play in the browser"></a>
+<a href="https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk"><img src="docs/media/button-android.png" height="44" alt="Download the APK for Android"></a>
+<a href="https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-windows.zip"><img src="docs/media/button-windows.png" height="44" alt="Download the ZIP for Windows"></a>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/play-dark.gif">
