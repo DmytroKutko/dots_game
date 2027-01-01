@@ -1,0 +1,7 @@
+Package {
+    name: "dots.player"
+    version: "0.1.0"
+    entry: "dots.player"
+    deps: [Dep { name: "dots.rules", caps: [] }, Dep { name: "dots.bot", caps: [] }]
+    ffi: Ffi { symbols: ["think"] }
+}

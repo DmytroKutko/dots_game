@@ -1,9 +1,9 @@
 import { assertEquals, assertRejects } from "@std/assert";
-import { Game } from "../_shared/game.ts";
+import { loadGame } from "../_shared/game.ts";
 import { handle } from "./handler.ts";
 import type { Names } from "./names.ts";
 
-const game = await Game.load();
+const game = await loadGame();
 
 function inMemory(): Names & { all: Map<string, string> } {
   const all = new Map<string, string>();

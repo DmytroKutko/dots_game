@@ -1,7 +1,8 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import { Refused } from "../_shared/database.ts";
 import { handle } from "./handler.ts";
-import type { Place, RoomRequest, Rooms } from "./rooms.ts";
+import type { Place } from "../_shared/place.ts";
+import type { RoomRequest, Rooms } from "./rooms.ts";
 
 const nowhere: Place = { room: null, match: null };
 

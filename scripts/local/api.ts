@@ -55,13 +55,25 @@ export async function signIn(): Promise<Player> {
   return { id: user.id, token, refresh, user, name: "" };
 }
 
-export const signOut = (players: Player[]) =>
-  Promise.all(
+/** Deletes the accounts. Without the secret key they stay. */
+export async function signOut(players: Player[]) {
+  if (!secret) return console.log(`${players.length} accounts are left`);
+  await Promise.all(
     players.map((p) => asServer("DELETE", `/auth/v1/admin/users/${p.id}`)),
   );
+}
 
 export const ask = (player: Player, name: string, body: unknown) =>
   call("POST", `/functions/v1/${name}`, player.token, body);
+
+export const sleep = (ms: number) =>
+  new Promise((done) => setTimeout(done, ms));
+
+export async function until(what: string, ready: () => boolean, ms = 5000) {
+  const end = Date.now() + ms;
+  while (!ready() && Date.now() < end) await sleep(20);
+  check(what, ready());
+}
 
 let wrong = 0;
 export function check(what: string, ok: boolean, got?: unknown) {

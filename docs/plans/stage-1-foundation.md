@@ -104,9 +104,10 @@ pub fn agrees(m: dots.rules.Match, seat: u64) -> bool
 
 ## Branch `feature/07-lobby`
 
-- [ ] Quick match: starts at once with four players, after 30 seconds with two or three.
-- [ ] Invitations by name, online status, recently met players.
-- [ ] `scripts/play-online.sh`: computer players with separate accounts play whole matches of two, three and four through the real functions and Realtime, with lost connections, repeated and forged commands and a player who runs out of time.
+- [x] Quick match: starts at once with four players, after 30 seconds with two or three. No background job: waiting games ask every few seconds, and the one that asks at the right moment starts the match for all.
+- [x] Invitations by name, online status, recently met players. A declined invitation is not repeated for the same room.
+- [x] `hosts/player`: the bot as WebAssembly, for computer players only.
+- [x] `scripts/play-online.sh`: nine computer players with separate accounts play whole matches of two, three and four through the real functions and Realtime, with lost connections, repeated commands, a surrender and a player who runs out of time. Forged commands are checked by `scripts/local/matches.ts`.
 - [ ] The same script against a hosted project. The owner creates the project and adds its keys.
 
 ## Release `v0.1.0`

@@ -1,0 +1,36 @@
+/// The bot as a WebAssembly export, for the computer players that check the real server. Not a part of
+/// the game.
+namespace dots.player
+
+@derive(std.Json) struct CommandDto { seat: u64, kind: str, at: u64 = 0, t: u64 = 0 }
+@derive(std.Json) struct SeenDto { players: u64, sheet: str, level: str, seed: u64, seat: u64, commands: Vec<CommandDto> }
+/// `at`: where to place a dot when it is this player's turn. `agrees`: the answer to an offer to finish.
+@derive(std.Json, Copy) struct ThoughtDto { at: u64, agrees: bool }
+
+@export("think")
+pub fn think(input: [u8], mut output: [u8]) -> i32 {
+    let text = match try { std.text.from_utf8(input.to_vec())? } { .Ok(t) => t, .Err(_) => "" }
+    let found: Option<ThoughtDto> = try { thought(text)? }
+    let out = match found { .Some(t) => std.json.encode(t), .None => "" }
+    if out.len() == 0 || out.len() > output.len { return -1 }
+    for i in 0..out.len() { output[i] = out.byte(i) }
+    out.len().to_i32()
+}
+
+fn thought(text: str) -> ThoughtDto fails { std.json.Bad, dots.rules.Refusal } {
+    let seen = std.json.decode<SeenDto>(text)?
+    let sheet = match seen.sheet { "small" => dots.rules.Sheet.small(), "large" => dots.rules.Sheet.large(), _ => dots.rules.Sheet.medium() }
+    let m = dots.rules.Match.new(sheet, seen.players)
+    for c in seen.commands {
+        match c.kind {
+            "place" => { let _ = m.apply(c.seat, .Place(c.at))? }
+            "surrender" => { let _ = m.apply(c.seat, .Surrender)? }
+            "timeout" => { let _ = m.apply(m.turn, .RunOutOfTime)? }
+            _ => {}
+        }
+    }
+    let bot = dots.bot.Bot.new(seen.seed + m.moves.len())
+    bot.start(m, match seen.level { "easy" => .Easy, "hard" => .Hard, _ => .Medium })
+    let at = bot.step(m, 1000000) ?? 0
+    ThoughtDto { at, agrees: dots.bot.agrees(m, seen.seat) }
+}
