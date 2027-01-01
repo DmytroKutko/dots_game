@@ -12,8 +12,11 @@ A host opens a window, passes input, runs the loop, provides layers, and nothing
 | `player` | A development tool: the bot as WebAssembly for the computer players of `scripts/play-online.sh` |
 
 * Android libraries are arm64 only. Use a real phone; an x86 emulator may not load them.
-* Build with `scripts/build-windows.sh` and `scripts/build-web.sh`; results go to `/build/`.
-* `dots.exe --scene two --headless-render FILE --frames 120` draws a prepared match into a picture (`start`, `two`, `four`, `full`; add `--dark` or `--calm`).
+* Build with `scripts/build-windows.sh`, `scripts/build-web.sh` and `scripts/build-android.sh`; results go to `/build/`.
+* The layout depends only on the size of the window, never on the platform or the model. Check 360×640, 640×360, 394×853, 834×1194 and 1194×834.
+* A host tells the screen three things about input: `touching` (the last press was a finger), `held` (it is down now) and `insets` (system bars and cutouts).
+* After changing `assets/icon/icon.svg` run `python scripts/build-icons.py` and repeat the change in `hosts/android/app/res/drawable/`.
+* `dots.exe --scene two --headless-render FILE --frames 120` draws a prepared match into a picture (`start`, `two`, `four`, `full`; add `--dark`, `--calm`, `--size 360x640`, `--touch` or `--offer`).
 * Fonts travel with the application. Check Ukrainian letters on every host.
 * Save the match when the application goes to the background.
 * Write measured frame rates into the decision record of the host.

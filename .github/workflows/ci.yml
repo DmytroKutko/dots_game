@@ -35,6 +35,9 @@ jobs:
       - name: Build for the browser
         run: ./scripts/build-web.sh
 
+      - name: Build for Android
+        run: ./scripts/build-android.sh
+
   server:
     name: Server functions and local Supabase
     runs-on: ubuntu-24.04

@@ -25,12 +25,14 @@ Moved to the branches of the other screens: bots in `dots.match` with the effect
 
 ## Branch `feature/10-android`
 
-- [ ] `hosts/android`: `cdylib` for `android-arm64`, Activity with `BloodView`, fonts as assets, Gradle build, saved match on `blood_android_snapshot`.
-- [ ] Two-step placing by touch, pinch and drag.
-- [ ] Measure on the owner's Poco X8 Pro Max over USB. Write the result into `docs/decisions/0007-android-host.md`.
+- [x] `hosts/android`: `cdylib` for `android-arm64`, Activity with `BloodView`, fonts as assets, a build without Gradle, saved match on `blood_android_snapshot`.
+- [x] Two-step placing by touch, pinch and drag, on Android and in a browser.
+- [x] `packages/view/layout.blood`: layouts for a phone and a tablet, upright and on their side, chosen by the size of the window.
+- [x] One icon for the three platforms, made by `scripts/build-icons.py`.
+- [x] Measure on the owner's Poco X8 Pro Max over USB. Write the result into `docs/decisions/0007-android-host.md`.
 
 **Stop here:** the owner has placed dots on all three platforms, and frame rates and missing effects are written down. If a platform fails, agree on a fallback before building the screens.
 
 ## Branches from `feature/11`
 
-All screens of the offline game: menu, bot setup, one device, match, results, rules, settings; texts table; wide, tablet and phone layouts; both themes. Then release `v0.2.0`.
+All screens of the offline game: menu, bot setup, one device, match, results, rules, settings; texts table; all layouts; both themes. Then release `v0.2.0`.
