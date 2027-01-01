@@ -11,6 +11,11 @@ struct Page {
 /// Our own events beside those of `ui`. `HOST_START`: `a` is a random number; `HOST_THEME`: `a` is 1 for dark.
 const HOST_START: u32 = 1000u32
 const HOST_THEME: u32 = 1001u32
+/// `a` is 1 when the next press comes from a finger.
+const HOST_TOUCH: u32 = 1002u32
+/// Two fingers: `a`, `b` is the point between them, `mods` the bits of how much further apart they are,
+/// or 0 when they have just touched.
+const HOST_PINCH: u32 = 1003u32
 /// A frame after a pause (a hidden tab) moves the animations by no more than this.
 const LONGEST: f32 = 0.05
 
@@ -39,13 +44,20 @@ pub fn close_surface(handle: u64) -> bool { std.hot.try_box_drop<Page>(handle) }
 pub fn step_surface(handle: u64, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32, mut header: [u32]) -> u32 {
     let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
     defer { std.hot.box_put<Page>(handle, move s) }
-    let ours = kind == HOST_START || kind == HOST_THEME
+    let ours = kind >= HOST_START && kind <= HOST_PINCH
+    let (x, y) = (a.to_f32() / 16.0, b.to_f32() / 16.0)
     if kind == HOST_START { s.restart(a.to_u64()) }
     if kind == HOST_THEME { s.screen.dark = a == 1 }
-    if kind == ui.engine.EV_DOWN { s.screen.hear(.Splash { x: a.to_f32() / 16.0, y: b.to_f32() / 16.0 }) }
+    if kind == HOST_TOUCH { s.screen.touching = a == 1 }
+    if kind == HOST_PINCH { s.screen.hear(if mods == 0u32 { .PinchBegan { x, y } } else { .PinchMoved { x, y, ratio: std.f32.from_bits(mods) } }) }
+    if kind == ui.engine.EV_DOWN {
+        s.screen.held = true
+        s.screen.hear(.Splash { x, y })
+    }
     if kind == 0u32 { s.advance(now_ns) }
     s.surface.win.invalidate()
-    let h = s.surface.step_with(mut s.screen, now_ns, if ours { 0u32 } else { kind }, mods, a, b, dots.view.draw, on)
+    let h = if ours { s.surface.step_with(mut s.screen, now_ns, 0u32, 0u32, 0, 0, dots.view.draw, on) } else { s.surface.step_with(mut s.screen, now_ns, kind, mods, a, b, dots.view.draw, on) }
+    if kind == ui.engine.EV_UP || kind == ui.engine.EV_BLUR { s.screen.held = false }
     ui.web.write_header(h, mut header)
 }
 

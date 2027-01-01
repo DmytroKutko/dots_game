@@ -1,0 +1,138 @@
+/// The game in an Android View: exports that `BloodView` of `ui.android` calls on its own thread.
+/// The names and the shapes of the exports belong to `ui.android`.
+namespace dots.android
+
+extern service Bridge { fn register(vm: u64) -> i32 = "blood_android_register_view" }
+
+struct Page {
+    screen: dots.view.Screen
+    surface: ui.android.Surface<dots.view.Msg>
+    ready: bool = false
+    /// Opened from saved bytes, so the match must not start anew.
+    restored: bool
+    last_ns: u64 = 0
+    saved_moves: u64 = 0
+    saved_end: bool = false
+}
+
+/// Sent by `GameActivity` through `BloodView.postEvent`: the payload is one byte, 1 for dark.
+const THEME: i32 = 1
+/// A frame after a pause moves the animations by no more than this.
+const LONGEST: f32 = 0.05
+/// After so many seconds without a touch the picture is drawn 30 times a second, to spare the battery.
+const REST: f32 = 4.0
+const REST_FRAME_NS: i64 = 33_000_000
+
+@export("JNI_OnLoad")
+pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
+    let _ = reserved
+    Bridge.register(vm)
+}
+
+fn on(mut s: dots.view.Screen, move msg: dots.view.Msg, move cmds: ui.Cmds<dots.view.Msg>) -> ui.Cmds<dots.view.Msg> {
+    s.hear(msg)
+    move cmds
+}
+
+fn fresh(seed: u64) -> dots.match.State { dots.match.State.new(dots.rules.Sheet.medium(), ["Гравець 1", "Гравець 2"], seed) }
+
+@export("blood_android_open")
+pub fn open(snapshot: [u8]) -> u64 {
+    let found = dots.match.State.open(snapshot)
+    let restored = found.is_some()
+    let play = move found ?? fresh(1)
+    let screen = dots.view.Screen.new(move play, 1)
+    screen.touching = true
+    let surface = ui.android.Surface.new<dots.view.Msg>(1024, .Light)
+    std.hot.box_new<Page>(Page { screen, surface, restored })
+}
+
+@export("blood_android_close")
+pub fn close(handle: u64) -> bool { std.hot.try_box_drop<Page>(handle) }
+
+@export("blood_android_snapshot")
+pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let data = s.screen.play.save()
+    if out.len >= data.len() { for i in 0..data.len() { out[i] = data[i] } }
+    data.len()
+}
+
+@export("blood_android_event")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 needs { ui.WindowHost, ui.AndroidViewHost } {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    if !s.ready {
+        s.ready = true
+        for (face, weight) in [(dots.view.kit.REG, 400u16), (dots.view.kit.SEMI, 600u16), (dots.view.kit.BOLD, 800u16)] {
+            let _ = ui.android.font(handle, face, "fonts/Geologica.ttf", weight, false)
+        }
+        if !s.restored { s.shuffle(now_ns) }
+    }
+    s.screen.calm = reduce_motion
+    let (x, y) = (a.to_f32() / 16.0, b.to_f32() / 16.0)
+    let claim: u32 = 0u32
+    match kind {
+        ui.android.EV_EXTERNAL => { if a == THEME && text.len == 1 { s.screen.dark = text[0] == 1 } }
+        ui.android.EV_EDGES => {
+            if ui.android.Edges.decode(text) is .Some(edges) {
+                let i = edges.combined()
+                s.screen.insets = ui.Insets { left: i.left, top: i.top, right: i.right, bottom: i.bottom }
+            }
+        }
+        ui.android.EV_PINCH => s.screen.hear(if text.len == 0 { .PinchBegan { x, y } } else { .PinchMoved { x, y, ratio: std.f32.from_bits(mods) } })
+        ui.engine.EV_TICK => s.advance(now_ns)
+        _ => {
+            if kind == ui.engine.EV_DOWN {
+                s.screen.touching = mods & ui.android.MOD_NON_FINGER == 0u32
+                s.screen.held = true
+                s.screen.hear(.Splash { x, y })
+                // Every move of this finger comes to us: the sheet pans by itself.
+                claim = ui.android.REQ_CAPTURE
+            }
+            if kind == ui.engine.EV_MOVE { s.screen.mx = x; s.screen.my = y }
+            if kind == ui.engine.EV_RESIZE { s.screen.w = x; s.screen.h = y }
+            ui.android.route_with(mut s.surface.inner.window, mut s.screen, ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }, dots.view.draw, on)
+            if kind == ui.engine.EV_UP || kind == ui.engine.EV_BLUR { s.screen.held = false }
+        }
+    }
+    s.surface.inner.window.invalidate()
+    if kind == ui.engine.EV_TICK { s.surface.frame_with(s.screen, handle, dots.view.draw) }
+    s.wishes(handle) | claim
+}
+
+/// What the View should do next: draw again, keep the saved match fresh, give us the Back button.
+fn Page.wishes(mut s: dots.android.Page, handle: u64) -> u32 needs { ui.AndroidViewHost } {
+    let moves = s.screen.play.game.moves.len()
+    let over = s.screen.is_over()
+    let changed = moves != s.saved_moves || over != s.saved_end
+    s.saved_moves = moves
+    s.saved_end = over
+    let flags = s.surface.view_requests(handle, 0u32, changed)
+    if s.screen.offered.is_some() { flags = flags | ui.android.REQ_BACK }
+    if s.screen.idle < REST { return flags | ui.android.REQ_WANTS_FRAME }
+    ui.AndroidViewHost.set_wake_delay(handle, REST_FRAME_NS)
+    flags & (0xFFFF_FFFFu32 ^ ui.android.REQ_WANTS_FRAME)
+}
+
+/// The first match of the day gets its pens from the clock.
+fn Page.shuffle(mut s: dots.android.Page, now_ns: u64) {
+    let seed = now_ns / 1000 % 1000003 + 1
+    let screen = dots.view.Screen.new(fresh(seed), seed)
+    screen.touching = true
+    screen.w = s.screen.w
+    screen.h = s.screen.h
+    screen.dark = s.screen.dark
+    screen.insets = s.screen.insets
+    s.screen = move screen
+}
+
+fn Page.advance(mut s: dots.android.Page, now_ns: u64) {
+    let dt = if s.last_ns == 0 || now_ns <= s.last_ns { 0.0 } else { std.num.min<f32>((now_ns - s.last_ns).to_f32() / 1000000000.0, LONGEST) }
+    s.last_ns = now_ns
+    s.screen.frame(dt)
+    s.surface.inner.window.prefer(if s.screen.calm { .Reduced } else { .Full })
+    s.screen.touch.follow(s.surface.inner.window)
+    ui.android.route_with(mut s.surface.inner.window, mut s.screen, ui.engine.HostEvent { kind: ui.engine.EV_TICK, mods: 0u32, a: 0, b: 0, t_ns: now_ns }, dots.view.draw, on)
+}

@@ -73,7 +73,7 @@ dots_game/
 ├── hosts/           # Composition roots, the only platform-specific code
 │   ├── windows/     # window, files, network
 │   ├── web/         # WASM entry + small JavaScript shell
-│   ├── android/     # shared library + small Java/C shell + Gradle project
+│   ├── android/     # shared library + small Java shell, built without Gradle
 │   └── server/      # WASM exports of rules for the backend
 ├── supabase/        # migrations, seed, functions (transport → domain → data)
 ├── assets/  design/  docs/  scripts/  skills/

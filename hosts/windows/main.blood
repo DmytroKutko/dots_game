@@ -1,7 +1,8 @@
 /// The game in a Windows window: opens it, passes input on and keeps time.
 ///
 /// `--headless-render FILE --frames N` is understood by the UI library and draws into a picture instead;
-/// together with `--scene NAME` it shows a prepared match, the same on every run.
+/// together with `--scene NAME` it shows a prepared match, the same on every run. `--size 360x640`,
+/// `--touch` and `--offer` show how a phone or a tablet lays it out.
 namespace dots.windows
 
 /// Small parts of Windows that `ui` links but does not wrap.
@@ -31,7 +32,7 @@ fn run() -> u8 needs { ui.WindowHost, Desktop, std.sys.Env, std.sys.Stdio, std.s
     let seed = if scripted { 5 } else { std.perf.now_ns() }
     let found: Option<dots.match.State> = if scene is .Some(name) { staged(name) } else { .Some(dots.match.State.new(dots.rules.Sheet.medium(), ["Гравець 1", "Гравець 2"], seed)) }
     let .Some(play) = move found else {
-        std.sys.Stdio.eprintln("unknown scene; known: start, two, four, full")
+        std.sys.Stdio.eprintln("unknown scene; known: start, two, three, four, full")
         return 2
     }
     let s = dots.view.Screen.new(move play, seed)
@@ -39,6 +40,19 @@ fn run() -> u8 needs { ui.WindowHost, Desktop, std.sys.Env, std.sys.Stdio, std.s
     s.h = HEIGHT
     s.dark = if scripted { has(args, "--dark") } else { system_dark() }
     s.calm = has(args, "--calm")
+    if after(args, "--size") is .Some(size) {
+        if sides(size) is .Some(found) {
+            s.w = found.0
+            s.h = found.1
+        }
+    }
+    if has(args, "--touch") {
+        s.touching = true
+        s.hear(.ZoomIn)
+    }
+    if has(args, "--offer") {
+        s.offered = .Some(s.play.game.position.sheet.at(8, 8))
+    }
 
     let window = ui.Window.open(s.w, s.h, "Крапки", theme(s.dark), ui.SurfaceMode.Standard {})
     if !window.is_open() { return 2 }
@@ -126,6 +140,15 @@ fn load_fonts(mut window: ui.Window) needs { ui.WindowHost, std.sys.Process, std
 fn after(args: Vec<str>, flag: str) -> Option<str> {
     for i in 0..args.len() { if args[i] == flag && i + 1 < args.len() { return .Some(args[i + 1].clone()) } }
     .None
+}
+
+/// "360x640" as two numbers.
+fn sides(size: str) -> Option<(f32, f32)> {
+    let parts = size.split("x")
+    if parts.len() != 2 { return .None }
+    let (w, h) = (parts[0].parse_u64() ?? 0, parts[1].parse_u64() ?? 0)
+    if w < 100 || h < 100 || w > 4000 || h > 4000 { return .None }
+    .Some((w.to_f32(), h.to_f32()))
 }
 
 fn has(args: Vec<str>, flag: str) -> bool {
