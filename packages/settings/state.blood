@@ -9,6 +9,7 @@ pub enum Event {
     Loaded(dots.settings.Settings)
     ThemePicked(dots.settings.Theme)
     EffectsPicked(dots.settings.Effects)
+    LanguagePicked(Option<dots.l10n.Lang>)
     /// The server has given this device an account or a name.
     Signed { session: str, name: str }
     Won
@@ -26,6 +27,10 @@ pub fn reduce(mut s: dots.settings.State, move event: dots.settings.Event) -> Ve
         .EffectsPicked(effects) => {
             if s.settings.effects == effects { return [] }
             s.settings.effects = effects
+        }
+        .LanguagePicked(language) => {
+            if s.settings.language == language { return [] }
+            s.settings.language = language
         }
         .Signed { session, name } => {
             if s.settings.name == name && s.settings.session == session { return [] }

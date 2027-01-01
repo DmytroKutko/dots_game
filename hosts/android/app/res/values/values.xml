@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="game" type="id" />
-    <string name="app_name">Крапки</string>
+    <string name="app_name">Dots</string>
     <color name="frame">#E9EAEC</color>
     <color name="sheet">#FEFEFB</color>
     <style name="Game" parent="@android:style/Theme.Material.Light.NoActionBar">

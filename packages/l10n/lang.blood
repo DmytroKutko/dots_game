@@ -1,0 +1,65 @@
+/// The languages of the game and how they count.
+namespace dots.l10n
+
+@derive(Copy, Eq, Show) pub enum Lang { Uk, En, Pl, De, Es, Fr, It }
+
+pub const ALL: [Lang; 7] = [.Uk, .En, .Pl, .De, .Es, .Fr, .It]
+
+/// What the game counts in sentences.
+@derive(Copy, Eq) pub enum Noun { Move, Dot, Win }
+
+/// Keeps a number and its word on one line.
+const NBSP: str = "\u{a0}"
+
+pub fn Lang.say(l: Lang, w: Word) -> str {
+    match l { .Uk => uk(w), .En => en(w), .Pl => pl(w), .De => de(w), .Es => es(w), .Fr => fr(w), .It => it(w) }
+}
+
+/// The text with `x` in the place of `{}`.
+pub fn Lang.fill(l: Lang, w: Word, x: str) -> str {
+    let text = l.say(w)
+    for i in 0..text.len() {
+        if text.byte(i) == 123u8 { return "${text[0..i]}$x${text[i + 2..text.len()]}" }
+    }
+    text
+}
+
+/// "5 ходів", "1 move".
+pub fn Lang.count(l: Lang, n: u64, noun: Noun) -> str {
+    let (one, few, many) = forms(l, noun)
+    let (d, teen) = (n % 10, n % 100 >= 11 && n % 100 <= 14)
+    let word = match l {
+        .Uk => if teen { many } else if d == 1 { one } else if d >= 2 && d <= 4 { few } else { many }
+        .Pl => if n == 1 { one } else if !teen && d >= 2 && d <= 4 { few } else { many }
+        .Fr => if n < 2 { one } else { many }
+        _ => if n == 1 { one } else { many }
+    }
+    "$n${NBSP}$word"
+}
+
+/// One, a few, many. Most languages here do without the second.
+fn forms(l: Lang, noun: Noun) -> (str, str, str) {
+    match l {
+        .Uk => match noun { .Move => ("хід", "ходи", "ходів"), .Dot => ("крапка", "крапки", "крапок"), .Win => ("перемога", "перемоги", "перемог") }
+        .Pl => match noun { .Move => ("ruch", "ruchy", "ruchów"), .Dot => ("kropka", "kropki", "kropek"), .Win => ("wygrana", "wygrane", "wygranych") }
+        .En => match noun { .Move => ("move", "", "moves"), .Dot => ("dot", "", "dots"), .Win => ("win", "", "wins") }
+        .De => match noun { .Move => ("Zug", "", "Züge"), .Dot => ("Punkt", "", "Punkte"), .Win => ("Sieg", "", "Siege") }
+        .Es => match noun { .Move => ("jugada", "", "jugadas"), .Dot => ("punto", "", "puntos"), .Win => ("victoria", "", "victorias") }
+        .Fr => match noun { .Move => ("coup", "", "coups"), .Dot => ("point", "", "points"), .Win => ("victoire", "", "victoires") }
+        .It => match noun { .Move => ("mossa", "", "mosse"), .Dot => ("punto", "", "punti"), .Win => ("vittoria", "", "vittorie") }
+    }
+}
+
+/// The language's own name.
+pub fn Lang.name(l: Lang) -> str {
+    match l { .Uk => "Українська", .En => "English", .Pl => "Polski", .De => "Deutsch", .Es => "Español", .Fr => "Français", .It => "Italiano" }
+}
+
+pub fn Lang.code(l: Lang) -> str { match l { .Uk => "uk", .En => "en", .Pl => "pl", .De => "de", .Es => "es", .Fr => "fr", .It => "it" } }
+
+/// The language of a tag such as "uk", "de-AT" or "pt_BR"; nothing for one the game does not speak.
+pub fn of_tag(tag: str) -> Option<Lang> {
+    if tag.len() < 2 || tag.len() > 2 && tag.byte(2) != 45u8 && tag.byte(2) != 95u8 { return .None }
+    for l in ALL { if l.code() == tag[0..2] { return .Some(l) } }
+    .None
+}

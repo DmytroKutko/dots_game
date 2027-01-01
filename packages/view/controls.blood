@@ -270,11 +270,17 @@ fn look(p: dots.view.kit.Palette, kind: dots.view.kit.Kind, hot: f32) -> dots.vi
 pub fn button(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, label: str, kind: dots.view.kit.Kind, size: f32, w: ui.Sizing, h: f32, t: f32, move msg: dots.view.Msg) {
     let f = feel(mut v, p, key)
     let l = look(p, kind, f.hot)
+    let letters = if w is .Fixed { pt } { label_size(label, size, pt) } else { size }
     control(mut v, p, key, label, w, h, t, f, 0.018, l.edge, l.face) { mut v =>
         flood(mut v, f, h, l.flood)
-        v.text_box("label", label, .Fill, .Fixed { pt: h }, v.style(ui.Style { font: centred(size, SEMI), color: .Some(l.color), text_trim: .Cap }))
+        v.text_box("label", label, .Fill, .Fixed { pt: h }, v.style(ui.Style { font: centred(letters, SEMI), color: .Some(l.color), text_trim: .Cap }))
     }
     v.on_click(move msg)
+}
+
+/// A long word of some language makes the letters smaller instead of losing its end.
+pub fn label_size(label: str, size: f32, wide: f32) -> f32 {
+    size * std.num.min<f32>(1.0, (wide - 16.0) / std.num.max<f32>(measure(label, font(size, SEMI)), 1.0))
 }
 
 /// Square button, `size` is its side (48 in the design, 44 for zoom).

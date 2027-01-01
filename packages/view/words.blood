@@ -1,34 +1,24 @@
-/// Texts of the match screen. They move to the table of translations with the other screens.
+/// Sentences about a match, put together from the words of `dots.l10n`.
 namespace dots.view
 
-/// The line under a player's name.
 /// The time left, for the player on turn online.
 fn time_left(s: dots.view.Screen, seat: u64) -> str {
     if !s.play.is_online() || s.is_over() || s.play.game.turn != seat { return "" }
     if s.lost { "–:––" } else { clock(s.left) }
 }
 
+/// The line under a player's name.
 fn status(s: dots.view.Screen, seat: u64) -> str {
     let m = s.play.game
-    if m.standing[seat] == .OutOfTime { return "час вийшов" }
-    if m.standing[seat] == .Surrendered { return "поза грою" }
+    if m.standing[seat] == .OutOfTime { return s.tr(.TimeUp) }
+    if m.standing[seat] == .Surrendered { return s.tr(.Out) }
     if m.ending.is_none() {
-        if m.turn != seat { return "чекає" }
-        if s.play.is_online() { return if s.lost { "зв’язку немає" } else { "ходить, ${clock(s.left)}" } }
-        return if s.play.seats[seat] is .Bot(_) { "думає" } else { "ходить" }
+        if m.turn != seat { return s.tr(.Waiting) }
+        if s.play.is_online() { return if s.lost { s.tr(.Offline) } else { s.lang.fill(.OnTurnFor, clock(s.left)) } }
+        return if s.play.seats[seat] is .Bot(_) { s.tr(.Thinking) } else { s.tr(.OnTurn) }
     }
     let best = m.winners()
-    if !best.contains(seat) { "поразка" } else if best.len() > 1 { "нічия" } else { "перемога" }
-}
-
-/// Keeps a number and its word on one line.
-const NBSP: str = "\u{a0}"
-
-/// Ukrainian plural: 1 хід, 2 ходи, 5 ходів.
-fn plural(n: u64, one: str, few: str, many: str) -> str {
-    let d = n % 10
-    let word = if n % 100 >= 11 && n % 100 <= 14 { many } else if d == 1 { one } else if d >= 2 && d <= 4 { few } else { many }
-    "$n${NBSP}$word"
+    if !best.contains(seat) { s.tr(.Lost) } else if best.len() > 1 { s.tr(.Drawn) } else { s.tr(.Won) }
 }
 
 /// 0:42, 8:24, or 1:02:03 for very long matches. A started second counts.
@@ -42,22 +32,21 @@ fn clock(seconds: f32) -> str {
 fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 /// The match in one sentence or two.
-fn story(s: dots.match.State) -> str {
-    let moves = plural(s.game.moves.len(), "хід", "ходи", "ходів")
+fn story(s: dots.match.State, l: dots.l10n.Lang) -> str {
+    let moves = l.count(s.game.moves.len(), .Move)
     // The server keeps the time of a match with others, and only it knows it.
-    let time = if s.is_online() { "" } else { " за${NBSP}${clock(s.seconds)}" }
-    if s.biggest == 0 { return "$moves$time. Захоплень не було." }
-    let most = plural(s.biggest, "крапка", "крапки", "крапок")
-    "$moves$time. Найбільше захоплення: $most."
+    let time = if s.is_online() { "" } else { l.fill(.InTime, clock(s.seconds)) }
+    if s.biggest == 0 { return "$moves$time. ${l.say(.NoCaptures)}" }
+    "$moves$time. ${l.fill(.BiggestCapture, l.count(s.biggest, .Dot))}"
 }
 
-fn reason(play: dots.match.State) -> str {
+fn reason(play: dots.match.State, l: dots.l10n.Lang) -> str {
     let m = play.game
     match m.ending {
-        .None => "Партія триває"
-        .Some(.Agreed) => if gave_up(play) { "Ти здався" } else { "Завершено за згодою гравців" }
-        .Some(.SheetFull) => "Вільних перетинів не лишилося"
-        .Some(.LastStanding) => if m.players > 2 { "Решта гравців вибула" } else { "Суперник вибув" }
+        .None => l.say(.MatchGoesOn)
+        .Some(.Agreed) => if gave_up(play) { l.say(.YouGaveUp) } else { l.say(.Agreed) }
+        .Some(.SheetFull) => l.say(.SheetFull)
+        .Some(.LastStanding) => if m.players > 2 { l.say(.OthersLeft) } else { l.say(.OpponentLeft) }
     }
 }
 
@@ -69,38 +58,36 @@ fn gave_up(play: dots.match.State) -> bool {
 }
 
 /// What went wrong with the server, in the player's words.
-fn trouble(t: dots.online.Trouble) -> str {
+fn trouble(t: dots.online.Trouble) -> dots.l10n.Word {
     match t {
-        .NoNetwork => "Немає зв’язку із сервером."
-        .Server => "Сервер відповів незрозуміло. Спробуй ще раз."
-        .NameTaken => "Цей нікнейм уже зайнятий."
-        .NameEmpty => "Введи нікнейм."
-        .NoRoom => "Кімнати з таким кодом немає."
-        .RoomFull => "У кімнаті вже четверо гравців."
-        .NoPlayer => "Гравця з таким нікнеймом немає."
-        .AlreadyHere => "Цей гравець уже в кімнаті."
-        .Declined => "Гравець відмовився."
-        .TooFewPlayers => "Для партії потрібно хоча б двоє."
-        .InMatch => "Спершу заверши свою партію."
+        .NoNetwork => .NoNetwork
+        .Server => .OddAnswer
+        .NameTaken => .NameTaken
+        .NameEmpty => .NameEmpty
+        .NoRoom => .NoRoom
+        .RoomFull => .RoomFull
+        .NoPlayer => .NoPlayer
+        .AlreadyHere => .AlreadyHere
+        .Declined => .Declined
+        .TooFewPlayers => .TooFewPlayers
+        .InMatch => .InMatch
     }
 }
 
-fn person_status(s: dots.online.Status) -> str { match s { .Online => "онлайн", .Playing => "зараз у грі", .Offline => "не в мережі" } }
+fn person_status(s: dots.online.Status) -> dots.l10n.Word { match s { .Online => .IsOnline, .Playing => .IsPlaying, .Offline => .IsOffline } }
 
-/// Ukrainian plural of "перемога".
-fn wins_word(n: u64) -> str { plural(n, "перемога", "перемоги", "перемог") }
-
-fn summary(m: dots.rules.Match) -> str {
-    let s = m.position.sheet
+fn summary(s: dots.view.Screen) -> str {
+    let m = s.play.game
+    let sheet = m.position.sheet
     match m.ending {
-        .None => "Поле ${s.w}×${s.h}, вільних перетинів: ${m.position.free}"
-        .Some(.SheetFull) => "Вільних перетинів не лишилося. Ходів: ${m.moves.len()}"
-        .Some(_) => "Партію завершено. Ходів: ${m.moves.len()}"
+        .None => "${s.lang.fill(.SheetFacts, "${sheet.w}×${sheet.h}")}${m.position.free}"
+        .Some(.SheetFull) => "${s.tr(.SheetFull)}. ${s.lang.fill(.Moves, "${m.moves.len()}")}"
+        .Some(_) => "${s.tr(.MatchOver)}. ${s.lang.fill(.Moves, "${m.moves.len()}")}"
     }
 }
 
 /// In the panel of a phone on its side.
-fn facts(m: dots.rules.Match) -> str { "Ходів: ${m.moves.len()} · Вільних: ${m.position.free}" }
+fn facts(s: dots.view.Screen) -> str { "${s.lang.fill(.Moves, "${s.play.game.moves.len()}")} · ${s.lang.fill(.FreeLeft, "${s.play.game.position.free}")}" }
 
 /// Beside the button of the phone's bar.
-fn hint(s: dots.view.Screen) -> str { if s.play.is_online() && s.lost { "Зв’язку немає" } else if !s.play.is_mine() { "Ходить ${s.play.names[s.play.game.turn]}" } else if s.touching || s.play.game.moves.len() == 0 { "Торкніться перетину" } else { "Вільних: ${s.play.game.position.free}" } }
+fn hint(s: dots.view.Screen) -> str { if s.play.is_online() && s.lost { s.tr(.NoConnection) } else if !s.play.is_mine() { s.lang.fill(.TurnOf, s.play.names[s.play.game.turn]) } else if s.touching || s.play.game.moves.len() == 0 { s.tr(.TapCrossing) } else { s.lang.fill(.FreeLeft, "${s.play.game.position.free}") } }

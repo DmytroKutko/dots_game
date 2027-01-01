@@ -74,13 +74,13 @@ fn panel(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pa
         v.col("top", ui.Box { w: .Fixed { pt: PANEL_W }, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             if s.grid() { grid(s, mut v, p, PANEL_W) } else { dots.view.kit.players_list(mut v, p, "players", s.seats().view_of(), s.leader(), PANEL_W, now, s.t(0)) }
             let font = ui.Font.aligned(15.0, dots.view.kit.REG, .Center)
-            v.text_box("facts", dots.view.kit.fit(facts(s.play.game), font, PANEL_W), .Fixed { pt: PANEL_W }, .Fixed { pt: FACTS_H }, v.style(ui.Style { font, color: .Some(p.ink), text_trim: .Cap, opacity: s.t(1) }))
+            v.text_box("facts", dots.view.kit.fit(facts(s), font, PANEL_W), .Fixed { pt: PANEL_W }, .Fixed { pt: FACTS_H }, v.style(ui.Style { font, color: .Some(p.ink), text_trim: .Cap, opacity: s.t(1) }))
             if s.map() is .Some(size) { small_map(s, mut v, p, size) }
         }
         v.col("low", ui.Box { w: .Fixed { pt: PANEL_W }, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             if s.offered.is_some() {
-                dots.view.kit.button(mut v, p, "confirm", "Підтвердити хід", .Primary, 16.0, .Fixed { pt: PANEL_W }, PANEL_BUTTON, 1.0, .Confirm)
-                dots.view.kit.button(mut v, p, "cancel", "Скасувати", .Outline, 16.0, .Fixed { pt: PANEL_W }, PANEL_BUTTON, 1.0, .Cancel)
+                dots.view.kit.button(mut v, p, "confirm", s.tr(.Confirm), .Primary, 16.0, .Fixed { pt: PANEL_W }, PANEL_BUTTON, 1.0, .Confirm)
+                dots.view.kit.button(mut v, p, "cancel", s.tr(.Cancel), .Outline, 16.0, .Fixed { pt: PANEL_W }, PANEL_BUTTON, 1.0, .Cancel)
             } else {
                 v.row("zooms", ui.Box { w: .Fixed { pt: PANEL_W }, h: .Fixed { pt: PANEL_BUTTON }, justify: .Center, align: .Center }) { mut v => zoom(s, mut v, p) }
                 main_button(s, mut v, p, PANEL_W, PANEL_BUTTON, 16.0)
@@ -111,14 +111,14 @@ fn main_button(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.
     dots.view.kit.button(mut v, p, "main", main_label(s), kind, size, .Fixed { pt: w }, h, s.t(1), .Go(if s.is_over() { .Result } else { .Leave }))
 }
 
-fn main_label(s: dots.view.Screen) -> str { if s.is_over() { "Підсумок" } else { "Завершити" } }
+fn main_label(s: dots.view.Screen) -> str { if s.is_over() { s.tr(.Summary) } else { s.tr(.Finish) } }
 
 /// Cancel or confirm the dot that a tap has offered.
 fn choice(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, w: f32, h: f32) {
     let left = std.f32.round(w * 0.39)
     v.row("choice", ui.Box { w: .Fixed { pt: w }, gap: 10.0, align: .Center }) { mut v =>
-        dots.view.kit.button(mut v, p, "cancel", "Скасувати", .Outline, 16.0, .Fixed { pt: left }, h, 1.0, .Cancel)
-        dots.view.kit.button(mut v, p, "confirm", "Підтвердити хід", .Primary, 16.0, .Fixed { pt: w - left - 10.0 }, h, 1.0, .Confirm)
+        dots.view.kit.button(mut v, p, "cancel", s.tr(.Cancel), .Outline, 16.0, .Fixed { pt: left }, h, 1.0, .Cancel)
+        dots.view.kit.button(mut v, p, "confirm", s.tr(.Confirm), .Primary, 16.0, .Fixed { pt: w - left - 10.0 }, h, 1.0, .Confirm)
     }
 }
 
@@ -135,7 +135,7 @@ fn bar(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pale
 
 fn about(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, room: f32, h: f32) {
     let font = dots.view.kit.font(16.0, dots.view.kit.REG)
-    let text = dots.view.kit.fit(summary(s.play.game), font, room)
+    let text = dots.view.kit.fit(summary(s), font, room)
     v.text_box("about", text, .Fixed { pt: room }, .Fixed { pt: h }, v.style(ui.Style { font, color: .Some(p.ink), text_trim: .Cap, opacity: s.t(2) }))
 }
 
@@ -157,7 +157,7 @@ fn sheet_box(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.ki
             }
         }
     }
-    v.describe_label("Ігровий листок")
+    v.describe_label(s.tr(.GameSheet))
     v.on_input { move e => reply(move e, w, h) }
 }
 
@@ -176,11 +176,11 @@ fn reply(move e: ui.InputEvent, w: f32, h: f32) -> ui.Reply<dots.view.Msg> {
 
 fn zoom(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
     v.row("zoom", ui.Box { w: .Fixed { pt: ZOOM }, gap: 6.0, align: .Center }) { mut v =>
-        dots.view.kit.icon_button(mut v, p, "out", "Віддалити", .Minus, 44.0, s.t(3), .ZoomOut)
+        dots.view.kit.icon_button(mut v, p, "out", s.tr(.ZoomOut), .Minus, 44.0, s.t(3), .ZoomOut)
         let percent = "${std.f32.round(s.sheet.zoom * 100.0).to_u64()}%"
         v.text_box("percent", percent, .Fixed { pt: 52.0 }, .Fixed { pt: 44.0 }, v.style(ui.Style { font: ui.Font.aligned(16.0, dots.view.kit.SEMI, .Center), color: .Some(p.ink), text_trim: .Cap, opacity: s.t(4) }))
-        dots.view.kit.icon_button(mut v, p, "in", "Наблизити", .Plus, 44.0, s.t(4), .ZoomIn)
-        dots.view.kit.icon_button(mut v, p, "fit", "Показати весь листок", .Expand, 44.0, s.t(5), .ZoomFit)
+        dots.view.kit.icon_button(mut v, p, "in", s.tr(.ZoomIn), .Plus, 44.0, s.t(4), .ZoomIn)
+        dots.view.kit.icon_button(mut v, p, "fit", s.tr(.ZoomFit), .Expand, 44.0, s.t(5), .ZoomFit)
     }
 }
 

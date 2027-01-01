@@ -18,10 +18,25 @@ const KEYS = { Tab: 9, Enter: 13, Escape: 27, ArrowUp: 63232, ArrowDown: 63233, 
 const game = document.getElementById('game')
 const canvas = id => document.getElementById(id)
 
+// What the page says itself, before or after the game. Everything else comes from `dots.l10n`.
+const WORDS = {
+  uk: ['Крапки', 'Гра зупинилася через помилку. Онови сторінку, щоб грати далі.'],
+  en: ['Dots', 'The game stopped because of an error. Reload the page to play on.'],
+  pl: ['Kropki', 'Gra zatrzymała się z powodu błędu. Odśwież stronę, aby grać dalej.'],
+  de: ['Punkte', 'Das Spiel wurde durch einen Fehler angehalten. Lade die Seite neu, um weiterzuspielen.'],
+  es: ['Puntos', 'El juego se detuvo por un error. Recarga la página para seguir jugando.'],
+  fr: ['Points', 'Le jeu s’est arrêté à cause d’une erreur. Recharge la page pour continuer.'],
+  it: ['Punti', 'Il gioco si è fermato per un errore. Ricarica la pagina per continuare.'],
+}
+const language = navigator.language.slice(0, 2) in WORDS ? navigator.language.slice(0, 2) : 'en'
+document.documentElement.lang = language
+document.title = WORDS[language][0]
+game.setAttribute('aria-label', WORDS[language][0])
+
 function showProblem(error) {
   console.error(error)
   const box = document.getElementById('problem')
-  box.textContent = 'Гра зупинилася через помилку. Оновіть сторінку, щоб почати нову партію.'
+  box.textContent = WORDS[language][1]
   box.hidden = false
   game.hidden = true
 }

@@ -1,0 +1,22 @@
+namespace dots.l10n
+
+test "numbers and words agree" {
+    for (n, uk, pl, fr) in [(0u64, "0 ходів", "0 ruchów", "0 coup"), (1, "1 хід", "1 ruch", "1 coup"), (3, "3 ходи", "3 ruchy", "3 coups"), (12, "12 ходів", "12 ruchów", "12 coups"), (21, "21 хід", "21 ruchów", "21 coups"), (22, "22 ходи", "22 ruchy", "22 coups")] {
+        assert Lang.Uk.count(n, .Move) == uk.replace(" ", "\u{a0}")
+        assert Lang.Pl.count(n, .Move) == pl.replace(" ", "\u{a0}")
+        assert Lang.Fr.count(n, .Move) == fr.replace(" ", "\u{a0}")
+    }
+    assert Lang.En.count(1, .Win) == "1\u{a0}win" && Lang.It.count(0, .Dot) == "0\u{a0}punti"
+}
+
+test "names and numbers find their place" {
+    assert Lang.En.fill(.PlayerN, "3") == "Player 3"
+    assert Lang.De.fill(.InvitesYou, "Оля {}") == "Оля {} lädt dich ein"
+    assert Lang.Pl.fill(.Menu, "x") == "Menu"
+}
+
+test "the language comes from the system's tag" {
+    assert of_tag("uk") == .Some(.Uk) && of_tag("de-AT") == .Some(.De) && of_tag("fr_CA") == .Some(.Fr)
+    assert of_tag("ja-JP").is_none() && of_tag("").is_none() && of_tag("ita").is_none()
+    for l in ALL { assert of_tag(l.code()) == .Some(l) }
+}

@@ -2,7 +2,7 @@
 namespace dots.bridge
 
 /// The text's own shape, so that renaming a field in the domain never breaks what has been kept.
-@derive(std.Json) struct SettingsDto { name: str = "", session: str = "", wins: u64 = 0, theme: str = "system", effects: str = "system" }
+@derive(std.Json) struct SettingsDto { name: str = "", session: str = "", wins: u64 = 0, theme: str = "system", effects: str = "system", language: str = "system" }
 
 fn write_settings(s: dots.settings.Settings) -> str {
     std.json.encode(SettingsDto {
@@ -11,6 +11,7 @@ fn write_settings(s: dots.settings.Settings) -> str {
         wins: s.wins
         theme: match s.theme { .System => "system", .Light => "light", .Dark => "dark" }
         effects: match s.effects { .System => "system", .Full => "full", .Calm => "calm" }
+        language: if s.language is .Some(l) { l.code() } else { "system" }
     })
 }
 
@@ -24,5 +25,6 @@ fn read_settings(text: str) -> dots.settings.Settings {
         wins: d.wins
         theme: match d.theme { "light" => .Light, "dark" => .Dark, _ => .System }
         effects: match d.effects { "full" => .Full, "calm" => .Calm, _ => .System }
+        language: dots.l10n.of_tag(d.language)
     }
 }

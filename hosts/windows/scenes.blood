@@ -1,7 +1,7 @@
 /// Prepared matches for pictures and checks.
 namespace dots.windows
 
-const SCENES: str = "menu, bots, local, leave, result, rules, settings, nickname, search, friends, room, start, two, three, four, full"
+const SCENES: str = "menu, bots, local, leave, result, rules, settings, language, nickname, search, friends, room, start, two, three, four, full"
 
 /// Opens the screen `name`; false when there is none.
 fn stage(mut a: dots.view.App, name: str) -> bool {
@@ -12,6 +12,7 @@ fn stage(mut a: dots.view.App, name: str) -> bool {
         "local" => a.show(.Local)
         "rules" => a.show(.Rules)
         "settings" => a.show(.Settings)
+        "language" => a.show(.Language)
         "nickname" => a.show(.Nickname)
         "search" => a.show(.Search)
         "friends" => a.show(.Friends)

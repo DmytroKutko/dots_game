@@ -56,6 +56,7 @@ export async function openNotes({ exports: e, handle }) {
 
   return {
     start() {
+      give(`language\n${navigator.language}`)
       give(`place\n${location.origin}${location.pathname}`)
       let kept = null
       try { kept = localStorage.getItem(key) } catch { /* a private window may refuse */ }
