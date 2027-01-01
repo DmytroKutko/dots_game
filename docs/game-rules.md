@@ -8,6 +8,8 @@ Agreed with the owner on 2026-12-31 and 2027-01-01.
 2. Every intersection is playable, including the edges and corners.
 3. The red vertical margin line is decoration only. Dots can go on it and to the left of it.
 4. Sheet sizes: 16×12, 24×16 (default), 32×24. The designs count these as intersections: 24×16 has 384.
+   * There are only these three, and they are the same on Windows, web, tablet and phone. A device never changes the size of the sheet: a small screen zooms in and out and moves the sheet.
+   * Players on different devices play in one match, on the same sheet and by the same rules.
 5. 2–4 players. Pen colors are assigned at random before the match.
 
 ## Contours and capture
@@ -41,7 +43,7 @@ Agreed with the owner on 2026-12-31 and 2027-01-01.
 
 ## Controls
 
-* **Web:** the intersection under the cursor is highlighted and a click places the dot immediately. Zoom and pan are available.
+* **Windows and web:** the intersection under the cursor is highlighted and a click places the dot immediately. Zoom and pan are available.
 * **Tablet and phone:** tapping places a tentative dot. The player can zoom freely, then confirms («Підтвердити хід») or cancels («Скасувати»).
 
 ## Settled details

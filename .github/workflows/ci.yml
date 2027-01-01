@@ -31,3 +31,25 @@ jobs:
 
       - name: Verify
         run: ./scripts/verify.sh
+
+  server:
+    name: Judge in WebAssembly and the function
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # The version comes from workspace.blood, so the pin lives in one place.
+      - name: Install Blood
+        run: |
+          version="$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${version}/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$version"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.9
+
+      - name: Check the server
+        run: ./scripts/check-server.sh

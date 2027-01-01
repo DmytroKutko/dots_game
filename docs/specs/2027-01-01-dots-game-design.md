@@ -197,7 +197,7 @@ Done when: matches of two, three and four computer players with separate account
 
 ### Stage 2. The game on the screen, offline
 
-**Risk check first:** one live sheet with animations and fonts on Windows, in Chrome and on a real Android phone. The phone is the owner's Poco X8 Pro Max. The tablet layout is checked on a real tablet if there is one, otherwise on an emulator or by size override on the phone.
+**Risk check first:** one live sheet with animations and fonts on Windows, in Chrome and on a real Android phone. The phone is the owner's Poco X8 Pro Max. The tablet layout is checked on a real tablet if there is one, otherwise on an emulator or by making the phone report a tablet's screen size. This is about the layout of controls only: the three sheet sizes are the same on every device.
 
 The check is done when the owner has placed dots on all three, and the measured frame rate and any missing effects are written down. If a platform fails, stop and agree on a fallback before the other screens.
 

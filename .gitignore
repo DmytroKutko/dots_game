@@ -16,3 +16,8 @@
 
 # Local design drafts and browser profiles
 /kr/
+
+# Supabase
+/supabase/.temp/
+/supabase/.branches/
+/supabase/functions/**/*.wasm

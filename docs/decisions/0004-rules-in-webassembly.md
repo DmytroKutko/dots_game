@@ -8,6 +8,8 @@
 
 **Why.** Rules exist once. Supabase gives accounts, database and realtime without a server to maintain.
 
-**Price.** A small TypeScript layer and a binary boundary. A module without imports was run in Deno; a deployed function is still to be tried.
+**Price.** A small TypeScript layer and a binary boundary. The module has no imports, takes 117 KB and runs in Deno and in the local Supabase runtime; a function on a hosted project is still to be tried.
+
+**Details.** The function makes a fresh instance for every question, so nothing leaks between matches and a crash stays in one request. The module file is built by a script and is not kept in Git; `static_files` in `supabase/config.jsonc` puts it beside the function.
 
 **Revisit** if the module does not load in Supabase.

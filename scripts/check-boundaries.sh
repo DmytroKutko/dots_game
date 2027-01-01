@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-pure="store rules bot settings"
+pure="store rules bot judge settings"
 failed=0
 for name in $pure; do
   dir="packages/$name"

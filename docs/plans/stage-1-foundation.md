@@ -79,11 +79,12 @@ pub fn agrees(m: dots.rules.Match, seat: u64) -> bool
 
 ## Branch `feature/04-server-rules`
 
-- [ ] `hosts/server`: export `judge(ptr, len) -> ptr` for WebAssembly. Input: sheet, players, accepted commands, new command, as JSON. Output: accepted or refusal, next seat, scores, standing, ending.
-- [ ] `supabase/functions/match`: a thin function that loads the module and answers on the local Supabase.
-- [ ] One recorded set of matches gives the same answers in the native build and in WebAssembly. Damaged and reordered lists are refused.
-- [ ] Replay of a full 32×24 match takes less than 100 ms.
-- [ ] CI builds the module and runs the Deno tests.
+- [x] `dots.judge` (pure): a question as JSON in, a verdict as JSON out. It replays the whole match and remembers nothing. `hosts/server` only exports it.
+- [x] `supabase/functions/match`: a thin function that checks the shape, asks the judge and answers on the local Supabase. Until `feature/06-matches` only the secret key may ask.
+- [x] Only the three sheet sizes are accepted. Nothing in a match depends on the device, so a phone and a browser can play together.
+- [x] `hosts/recorder` records eight matches of two to four players; the native build, WebAssembly in Deno and the local Supabase give the same 80 answers. Damaged and reordered lists are refused.
+- [x] A full 32×24 match is judged in 4 ms in Deno on the development computer, far below the limit of 100 ms.
+- [x] CI builds the module and runs the Deno tests.
 
 ## Branch `feature/05-accounts`
 
