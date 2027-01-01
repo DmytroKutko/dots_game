@@ -1,9 +1,10 @@
 /// The levels must really differ.
 namespace dots.bot
 
-fn wins(strong: Level, weak: Level, matches: u64) -> u64 fails { dots.rules.Refusal } {
+/// Matches won by `strong` with the seeds `from..to`.
+fn wins(strong: Level, weak: Level, from: u64, to: u64) -> u64 fails { dots.rules.Refusal } {
     let won: u64 = 0
-    for seed in 0..matches {
+    for seed in from..to {
         // They take turns to begin.
         let side = seed % 2
         let m = play_out(dots.rules.Sheet.small(), if side == 0 { [strong, weak] } else { [weak, strong] }, 100 + seed)?
@@ -15,10 +16,20 @@ fn wins(strong: Level, weak: Level, matches: u64) -> u64 fails { dots.rules.Refu
 // Measured on 120 matches with fresh seeds in a release build, on 16x12: medium beats easy in about
 // nine of ten, hard beats medium in about two of three. Here is a short guard with fixed seeds.
 @timeout(ms: 120000)
-test "hard beats easy" { assert wins(.Hard, .Easy, 6)? >= 5 }
+test "hard beats easy" { assert wins(.Hard, .Easy, 0, 6)? >= 5 }
 
 @timeout(ms: 120000)
-test "medium beats easy" { assert wins(.Medium, .Easy, 20)? >= 13 }
+test "medium beats easy" { assert wins(.Medium, .Easy, 0, 20)? >= 13 }
+
+// The slowest matches, in parts that run side by side.
+@timeout(ms: 120000)
+test "hard beats medium, part 1" { assert wins(.Hard, .Medium, 0, 3)? >= 2 }
 
 @timeout(ms: 120000)
-test "hard beats medium" { assert wins(.Hard, .Medium, 12)? >= 7 }
+test "hard beats medium, part 2" { assert wins(.Hard, .Medium, 3, 6)? >= 2 }
+
+@timeout(ms: 120000)
+test "hard beats medium, part 3" { assert wins(.Hard, .Medium, 6, 9)? >= 2 }
+
+@timeout(ms: 120000)
+test "hard beats medium, part 4" { assert wins(.Hard, .Medium, 9, 12)? >= 2 }
