@@ -1,6 +1,6 @@
 namespace dots.view
 
-fn screen() -> dots.view.Screen { Screen.new(dots.match.State.new(dots.rules.Sheet.medium(), ["Оля", "Ігор"], 1), 1) }
+fn screen() -> dots.view.Screen { Screen.new(dots.match.State.new(dots.rules.Sheet.medium(), ["Оля", "Ігор"], 1)) }
 
 const W: f32 = 1240.0
 const H: f32 = 630.0
@@ -32,43 +32,32 @@ test "of two clicks in one frame only the first places a dot" {
     assert s.play.game.moves.len() == 2
 }
 
-test "finishing asks first and forgets the question" {
+test "after the end dots are refused" {
     let s = screen()
     click(mut s, 5, 6)
-    s.hear(.Finish)
-    assert !s.is_over() && s.sure > 0.0
-    wait(mut s, SURE + 0.1)
-    s.hear(.Finish)
-    assert !s.is_over()
-    s.hear(.Finish)
-    assert s.is_over()
-}
-
-test "after the end dots are refused and a new match starts clean" {
-    let s = screen()
-    click(mut s, 5, 6)
-    s.hear(.Finish)
-    s.hear(.Finish)
+    s.tell(.Finished)
     s.frame(0.016)
     click(mut s, 7, 6)
-    assert s.play.game.moves.len() == 1
-    // A third click of somebody in a hurry is not a wish to play again.
-    s.hear(.Again)
-    assert !s.turning
-    wait(mut s, BAR_REST + 0.1)
-    s.hear(.Again)
-    wait(mut s, PAGE + 0.1)
-    assert !s.is_over() && s.play.game.moves.len() == 0
-    click(mut s, 7, 6)
-    assert s.play.game.moves.len() == 1
+    assert s.is_over() && s.play.game.moves.len() == 1
 }
 
-test "a new match cannot be started over a running one" {
+test "another match starts on a clean sheet" {
     let s = screen()
     click(mut s, 5, 6)
-    s.hear(.Again)
-    wait(mut s, 1.0)
-    assert s.play.game.moves.len() == 1
+    s.open(dots.match.State.new(dots.rules.Sheet.small(), ["Оля", "Ігор"], 2))
+    s.frame(0.016)
+    assert s.play.game.moves.len() == 0 && s.play.game.position.sheet == dots.rules.Sheet.small()
+}
+
+test "nobody places a dot for a bot" {
+    let seats: [dots.match.Seat; 4] = [.Human, .Bot(.Easy), .Human, .Human]
+    let s = Screen.new(dots.match.State.seated(dots.match.Table { sheet: dots.rules.Sheet.medium(), names: ["Оля", "Бот"], seats }, 1))
+    if s.play.game.turn == 1 { for _ in 0..600 { if s.play.game.turn == 1 { s.frame(0.05) } } }
+    let before = s.play.game.moves.len()
+    click(mut s, 5, 6)
+    s.placed = false
+    click(mut s, 8, 6)
+    assert s.play.game.moves.len() == before + 1
 }
 
 test "shown scores roll to the real ones" {

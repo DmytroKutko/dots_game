@@ -1,16 +1,42 @@
 /// Prepared matches for pictures and checks.
 namespace dots.windows
 
-fn staged(name: str) -> Option<dots.match.State> {
+const SCENES: str = "menu, bots, local, leave, result, rules, settings, nickname, search, friends, start, two, three, four, full"
+
+/// Opens the screen `name`; false when there is none.
+fn stage(mut a: dots.view.App, name: str) -> bool {
+    let medium = dots.rules.Sheet.medium()
     match name {
-        "start" => .Some(played(dots.rules.Sheet.medium(), ["Гравець 1", "Гравець 2"], 0))
-        "two" => .Some(played(dots.rules.Sheet.medium(), ["Гравець 1", "Гравець 2"], 70))
-        "three" => .Some(played(dots.rules.Sheet.medium(), ["Гравець 1", "Найдовше імʼя", "Гравець 3"], 90))
-        "four" => .Some(played(dots.rules.Sheet.medium(), ["Дмитро", "Олена", "Максим", "Софія"], 190))
+        "menu" => return true
+        "bots" => a.show(.Bots)
+        "local" => a.show(.Local)
+        "rules" => a.show(.Rules)
+        "settings" => a.show(.Settings)
+        "nickname" => a.show(.Nickname)
+        "search" => a.show(.Search)
+        "friends" => a.show(.Friends)
+        "start" => { a.screen.open(played(medium, ["Гравець 1", "Гравець 2"], 0)); a.show(.Match) }
+        "two" => { a.screen.open(played(medium, ["Гравець 1", "Гравець 2"], 70)); a.show(.Match) }
+        "three" => { a.screen.open(played(medium, ["Гравець 1", "Найдовше імʼя", "Гравець 3"], 90)); a.show(.Match) }
+        "four" => { a.screen.open(played(medium, ["Дмитро", "Олена", "Максим", "Софія"], 190)); a.show(.Match) }
+        "online" => {
+            let play = played(medium, ["Дмитро", "Олена", "Максим", "Софія"], 190)
+            play.seats = [.Human, .Away, .Away, .Away]
+            a.screen.open(move play)
+            a.screen.left = 42.0
+            a.show(.Match)
+        }
         // The largest sheet, played to the last point: as much as there can ever be to draw.
-        "full" => .Some(played(dots.rules.Sheet.large(), ["Дмитро", "Олена", "Максим", "Софія"], 768))
-        _ => .None
+        "full" => { a.screen.open(played(dots.rules.Sheet.large(), ["Дмитро", "Олена", "Максим", "Софія"], 768)); a.show(.Match) }
+        "leave" => { a.screen.open(played(medium, ["Дмитро", "Олена"], 70)); a.show(.Leave) }
+        "result" => {
+            a.screen.open(played(medium, ["Дмитро", "Олена", "Максим", "Софія"], 120))
+            a.screen.tell(.Finished)
+            a.show(.Result)
+        }
+        _ => return false
     }
+    true
 }
 
 /// A match in which bots have made the first `moves` moves.

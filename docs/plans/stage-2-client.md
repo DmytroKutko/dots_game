@@ -33,6 +33,17 @@ Moved to the branches of the other screens: bots in `dots.match` with the effect
 
 **Stop here:** the owner has placed dots on all three platforms, and frame rates and missing effects are written down. If a platform fails, agree on a fallback before building the screens.
 
-## Branches from `feature/11`
+## Branch `feature/11-menu-bots`
 
-All screens of the offline game: menu, bot setup, one device, match, results, rules, settings; texts table; all layouts; both themes. Then release `v0.2.0`.
+The whole game: offline and online, on the three platforms.
+
+- [x] Bots in `dots.match`: up to three, each with its own level.
+- [x] Menu, bot setup, one device, leaving a match, result, rules, settings. Both themes, all layouts.
+- [x] `dots.online`: an anonymous account with a nickname that only its owner can use, quick match, room by code or invitation, the match itself.
+- [x] Network, saved settings and text input on Windows, in a browser and on Android, see [`0008`](../decisions/0008-online-client.md), [`0009`](../decisions/0009-notes-and-system-network.md) and [`0010`](../decisions/0010-text-input.md).
+- [x] `dev` and `prod`, see [`0011`](../decisions/0011-environments.md).
+- [x] Played by three, a Windows window, a browser and the Poco X8 Pro Max: a whole match by code and invitation on `dev`, and a quick match with its first round on `prod`.
+
+## Later
+
+Approved frames with `scripts/check-frames.sh`, the other six languages, and a release with a signed APK.

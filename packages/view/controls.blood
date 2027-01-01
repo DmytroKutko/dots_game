@@ -15,6 +15,8 @@ pub struct Touch {
     /// The control the pointer left last: its ink still runs back to where the pointer left.
     pub last: dots.view.kit.Spot = Spot {}
     pub focus: dots.view.kit.Spot = Spot {}
+    /// The same also when the focus came from a click: a text field shows it always.
+    pub typing: ui.Id = ui.Id.none()
 }
 
 /// Size of a control as laid out, without its hover and press scale.
@@ -39,6 +41,7 @@ pub fn Touch.follow(mut t: dots.view.kit.Touch, w: ui.Scene<dots.view.Msg>) {
         t.hover = Spot { id: over, x: w.eph.pointer_x - r.x, y: w.eph.pointer_y - r.y, w: s.w, h: s.h }
     }
     let f = w.focused()
+    t.typing = f
     if w.slab.shown.focus_visible && !f.is_none() {
         let s = size_of(w, f)
         t.focus = Spot { id: f, x: 0.0, y: s.h * 0.5, w: s.w, h: s.h }

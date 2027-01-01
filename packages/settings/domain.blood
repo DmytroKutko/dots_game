@@ -1,19 +1,17 @@
-/// What the player can choose, and the port that keeps it. Knows nothing about files or screens.
+/// What the player can choose and what this device remembers. Knows nothing about files or screens.
 namespace dots.settings
 
 @derive(Copy, Eq, Show, std.Json) pub enum Theme { System, Light, Dark }
 @derive(Copy, Eq, Show, std.Json) pub enum Effects { System, Full, Calm }
 
 @derive(Eq, Show) pub struct Settings {
+    /// The player's name as the server has confirmed it. Empty until the first online game.
     pub name: str = ""
+    /// The key to the anonymous account. Whoever has it is this player, so it never leaves the device except
+    /// to the server.
+    pub session: str = ""
+    /// Won matches of every kind, counted on this device only.
+    pub wins: u64 = 0
     pub theme: dots.settings.Theme = .System
     pub effects: dots.settings.Effects = .System
-}
-
-@derive(Copy, Eq, Show) pub enum SettingsError { Unavailable, Damaged }
-
-/// Port: where settings live. Hosts choose the layer that answers it.
-pub service SettingsRepository {
-    fn load() -> dots.settings.Settings fails { dots.settings.SettingsError }
-    fn save(settings: dots.settings.Settings) fails { dots.settings.SettingsError }
 }

@@ -1,0 +1,166 @@
+/// The frame of every screen around the match. One rule for all of them: choices go from top to bottom, and
+/// the button that carries them out stays at the very bottom, always in sight. A phone on its side has little
+/// height, so there the heading moves into the top bar and everything fits without scrolling.
+///
+/// The frame is a panel with words and choices, and beside or under it a
+/// sheet or a form. Like the match, only the size of the window decides which.
+namespace dots.view
+
+/// Panel of a wide window and its margins.
+const PAGE_PANEL: f32 = 410.0
+const PAGE_X: f32 = 44.0
+const PAGE_Y: f32 = 36.0
+const BAR_TOP: f32 = 48.0
+/// A sheet or a form is never lower than this on a phone.
+const SIDE_LEAST: f32 = 220.0
+
+/// Sizes of a screen, worked out once. `panel`: the width for contents; `side_w`, `side_h`: the sheet or
+/// the form.
+@derive(Copy) struct Plan { shape: dots.view.Shape, panel: f32, x: f32, side_w: f32, side_h: f32, slack: f32, most: f32, foot: f32 = 0.0 }
+
+/// What a screen needs. `panel`: height of its contents without the top bar. `form`: height of the form
+/// beside them, 0 for a sheet, which takes what is left. `foot`: height of the buttons at the bottom.
+/// `spare`: on a phone the sheet is shown only when there is room for it.
+@derive(Copy) struct Need { panel: f32, form: f32 = 0.0, foot: f32 = 0.0, spare: bool = false }
+
+/// Most columns of a tall window are no wider than this; a tablet leaves the rest as margins.
+const COLUMN: f32 = 620.0
+const FOOT_PAD: f32 = 14.0
+
+fn App.plan(a: dots.view.App, panel: f32, form: f32) -> Plan { a.fit(Need { panel, form }) }
+
+fn App.fit(a: dots.view.App, need: Need) -> Plan {
+    let s = a.screen
+    let i = s.insets
+    let (w, h) = (s.w - i.left - i.right, s.h - i.top - i.bottom)
+    let shape = s.shape()
+    let foot = if need.foot > 0.0 { need.foot + 2.0 * (if shape == .Short { 10.0 } else { FOOT_PAD }) } else { 0.0 }
+    if shape == .Tall {
+        let x = std.num.max<f32>(20.0, std.f32.round((w - COLUMN) * 0.5))
+        let left = h - 16.0 - BAR_TOP - 16.0 - need.panel - 20.0 - foot + (if foot > 0.0 { 0.0 } else { i.bottom })
+        let least = if need.form > 0.0 { need.form } else { SIDE_LEAST }
+        let side = if need.spare && left < SIDE_LEAST { 0.0 } else { std.num.max<f32>(least, left) }
+        return Plan { shape, panel: w - 2.0 * x, x, side_w: s.w, side_h: side, slack: 0.0, most: if s.w < 600.0 { 40.0 } else { 56.0 }, foot }
+    }
+    let short = shape == .Short
+    let x: f32 = if short { 20.0 } else { PAGE_X }
+    let wide = if short { std.num.min<f32>(PAGE_PANEL, std.f32.round(w * 0.5)) } else { PAGE_PANEL }
+    let y: f32 = if short { 12.0 } else { PAGE_Y }
+    let edge: f32 = if short { 0.0 } else { SIDE }
+    let free = h - 2.0 * y - BAR_TOP - 16.0 - need.panel
+    Plan {
+        shape, panel: wide - 2.0 * x, x, side_w: w - wide - edge + (if short { i.right } else { 0.0 }), side_h: h - 2.0 * edge + (if short { i.top + i.bottom } else { 0.0 })
+        // Above fixed buttons the contents start at the top, so they stand still when a choice adds a line.
+        slack: if short || foot > 0.0 { 0.0 } else { std.num.max<f32>(free * 0.5, 0.0) }, most: if short { 32.0 } else { 52.0 }, foot
+    }
+}
+
+/// Puts the two parts together. `panel` starts with its top bar.
+fn App.page(a: dots.view.App, mut v: ui.View<dots.view.Msg>, key: str, n: Plan, bar: |mut ui.View<dots.view.Msg>| -> (), panel: |mut ui.View<dots.view.Msg>| -> (), side: |mut ui.View<dots.view.Msg>| -> ()) {
+    a.page_with(mut v, key, n, bar, panel, side, { mut v => v.spacer("none", .Fixed { pt: 1.0 }, .Fixed { pt: 0.0 }) })
+}
+
+/// The same with buttons at the bottom, as high as `Need.foot`.
+fn App.page_with(a: dots.view.App, mut v: ui.View<dots.view.Msg>, key: str, n: Plan, bar: |mut ui.View<dots.view.Msg>| -> (), panel: |mut ui.View<dots.view.Msg>| -> (), side: |mut ui.View<dots.view.Msg>| -> (), foot: |mut ui.View<dots.view.Msg>| -> ()) {
+    let i = a.screen.insets
+    let under = if n.foot > 0.0 { n.foot + i.bottom } else { 0.0 }
+    if n.shape == .Tall {
+        v.col(key, ui.Box { h: .Fixed { pt: a.screen.h } }) { mut v =>
+            v.scroll("scroll", ui.Box { h: .Fixed { pt: a.screen.h - under }, pad: ui.Insets { left: 0.0, top: i.top, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.col("panel", ui.Box { gap: 16.0, pad: ui.Insets { left: i.left + n.x, top: 16.0, right: i.right + n.x, bottom: 20.0 } }) { mut v =>
+                    bar(mut v)
+                    panel(mut v)
+                }
+                if n.side_h > 0.0 { v.stack("side", ui.Box { w: .Fixed { pt: n.side_w }, h: .Fixed { pt: n.side_h } }) { mut v => side(mut v) } }
+            }
+            if under > 0.0 { v.col("foot", ui.Box { h: .Fixed { pt: under }, gap: 10.0, pad: ui.Insets { left: i.left + n.x, top: FOOT_PAD, right: i.right + n.x, bottom: i.bottom + FOOT_PAD } }) { mut v => foot(mut v) } }
+        }
+        return
+    }
+    let y: f32 = if n.shape == .Short { 12.0 } else { PAGE_Y }
+    let edge: f32 = if n.shape == .Short { 0.0 } else { SIDE }
+    let low = if under > 0.0 { under + (if n.shape == .Short { 0.0 } else { y - FOOT_PAD }) } else { 0.0 }
+    v.row(key, ui.Box { h: .Fill, pad: ui.Insets { left: i.left, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.col("column", ui.Box { w: .Fixed { pt: n.panel + 2.0 * n.x }, h: .Fixed { pt: a.screen.h } }) { mut v =>
+            v.scroll("panel", ui.Box { h: .Fixed { pt: a.screen.h - low }, pad: ui.Insets { left: n.x, top: i.top + y, right: n.x, bottom: if low > 0.0 { 8.0 } else { i.bottom + y } } }) { mut v =>
+                bar(mut v)
+                v.spacer("slack", .Fixed { pt: 1.0 }, .Fixed { pt: n.slack + (if n.foot > 0.0 && n.shape == .Wide { 28.0 } else if n.shape == .Short { 10.0 } else { 16.0 }) })
+                v.col("middle", ui.Box { gap: if n.shape == .Short { 10.0 } else { 16.0 } }) { mut v => panel(mut v) }
+            }
+            if low > 0.0 { v.col("foot", ui.Box { h: .Fixed { pt: low }, gap: 10.0, pad: ui.Insets { left: n.x, top: if n.shape == .Short { 10.0 } else { FOOT_PAD }, right: n.x, bottom: 0.0 } }) { mut v => foot(mut v) } }
+        }
+        let top: f32 = if n.shape == .Short { 0.0 } else { i.top + edge }
+        v.col("outer", ui.Box { w: .Fixed { pt: n.side_w }, h: .Fixed { pt: a.screen.h }, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.stack("side", ui.Box { w: .Fixed { pt: n.side_w }, h: .Fixed { pt: n.side_h } }) { mut v => side(mut v) }
+        }
+    }
+}
+
+/// Which sheet a screen shows: the match on the table, the one that plays itself, or an empty one of the
+/// chosen size.
+@derive(Copy, Eq) enum Picture { Table, Demo, Blank }
+
+/// A white sheet of paper with a match on it: the one on the table, or the one that plays itself.
+fn App.sheet(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, n: Plan, what: Picture) {
+    let radius: f32 = if n.shape == .Wide { 8.0 } else { 0.0 }
+    let (w, h) = (n.side_w, n.side_h)
+    v.stack("paper", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(p.paper), radius, clip_children: true }) }) { mut v =>
+        v.decorative()
+        let show = dots.view.sheet.Show { live: false, calm: a.screen.calm, radius, cover: what == .Demo }
+        match what {
+            .Table => dots.view.sheet.draw(mut v, "match", a.screen.sheet, a.screen.play.game, a.screen.play.pens, show, w, h)
+            .Demo => dots.view.sheet.draw(mut v, "demo", a.demo_sheet, a.demo.game, a.demo.pens, show, w, h)
+            .Blank => dots.view.sheet.draw(mut v, "blank", a.blank_sheet, a.blank.game, a.blank.pens, show, w, h)
+        }
+    }
+    v.describe_image(match what { .Table => "Листок партії", .Demo => "Показова партія", .Blank => "Листок вибраного розміру" })
+}
+
+/// A form on a raised surface.
+fn App.form(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, n: Plan, body: |mut ui.View<dots.view.Msg>, f32| -> ()) {
+    let radius: f32 = if n.shape == .Wide { 8.0 } else { 0.0 }
+    let x = if n.shape == .Wide { PAGE_X } else { n.x }
+    let right = if n.shape == .Wide { 0.0 } else { a.screen.insets.right }
+    let inner = if n.shape == .Tall { n.panel } else { std.num.min<f32>(n.side_w - 2.0 * x - right, 720.0) }
+    v.scroll("form", ui.Box { w: .Fixed { pt: n.side_w }, h: .Fixed { pt: n.side_h }, style: v.style(ui.Style { bg: .Some(p.surface), radius, clip_children: true }), pad: ui.Insets { left: x, top: if n.shape == .Wide { 36.0 } else { 20.0 }, right: n.side_w - x - inner, bottom: 20.0 } }) { mut v =>
+        body(mut v, inner)
+    }
+}
+
+/// The button in the corner and the name of the place it leads to, or the heading where `head` has no room.
+fn App.top(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, n: Plan, title: str, place: str, hint: str) {
+    v.row("top", ui.Box { h: .Fixed { pt: BAR_TOP }, gap: 14.0, align: .Center }) { mut v =>
+        dots.view.kit.icon_button(mut v, p, "back", hint, .Back, BAR_TOP, a.t(0), .Back)
+        if n.shape == .Short {
+            dots.view.kit.heading_in(mut v, p, title, 26.0, BAR_TOP, n.panel - 62.0, a.t(0))
+        } else {
+            dots.view.kit.line(mut v, "place", place, dots.view.kit.font(17.0, dots.view.kit.SEMI), BAR_TOP, p.ink, n.panel - 62.0, a.t(0))
+        }
+    }
+}
+
+/// The heading of a screen; on a phone on its side it stands in the top bar instead.
+fn App.head(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, n: Plan, title: str, most: f32) {
+    if n.shape != .Short { dots.view.kit.heading(mut v, p, title, most, n.panel, a.t(1)) }
+}
+
+const CAPTION: f32 = 21.0
+const CHOICE_H: f32 = 79.0
+
+/// A caption and the segments under it.
+fn App.choice(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, label: str, options: [str], on: u64, i: u64, pick: fn(u64) -> dots.view.Msg) {
+    v.col("${key}~group", ui.Box { h: .Fixed { pt: CHOICE_H }, gap: 8.0 }) { mut v =>
+        dots.view.kit.line(mut v, "caption", label, dots.view.kit.font(16.0, dots.view.kit.SEMI), CAPTION, p.ink, 600.0, a.t(i))
+        dots.view.kit.segments(mut v, p, key, label, options, on, dots.view.kit.SEGMENTS_H, a.t(i), pick)
+    }
+}
+
+/// Height of a column of `n` parts with the heights added up in `sum`.
+fn stacked(sum: f32, n: u64) -> f32 { sum + 16.0 * (n - 1).to_f32() }
+
+/// Whether a keyboard on the screen leaves so little height that a screen keeps only the line being written.
+fn App.is_squeezed(a: dots.view.App, p: dots.view.kit.Palette) -> bool {
+    let free = a.screen.h - a.screen.insets.top - a.screen.insets.bottom
+    // Android reports the keyboard as an inset; a browser only makes the page lower.
+    !p.touch.typing.is_none() && (a.screen.insets.bottom > 120.0 || free < (if a.screen.shape() == .Short { 250.0 } else { 520.0 }))
+}

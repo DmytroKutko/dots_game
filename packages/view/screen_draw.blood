@@ -1,11 +1,11 @@
 /// Draws the match screen in the three layouts of `layout.blood`.
 namespace dots.view
 
-pub fn draw(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>) {
-    let p = s.palette()
+/// The match in the whole window; `over` is drawn by `app_draw.blood`.
+fn match_page(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
     let a = s.area()
     let i = s.insets
-    v.stack("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.bg) }) }) { mut v =>
+    v.stack("table", ui.Box { h: .Fill }) { mut v =>
         match s.shape() {
             .Wide => {
                 let pad = ui.Insets { left: i.left + SIDE, top: i.top + TOP, right: i.right + SIDE, bottom: i.bottom + TOP }
@@ -42,7 +42,6 @@ pub fn draw(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>) {
             }
         }
         keys(s, mut v, p)
-        dots.view.ink.draw(mut v, s.ink, s.w, s.h)
     }
 }
 
@@ -54,7 +53,6 @@ fn keys(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pal
     v.key(.Char { ch: '-' }, plain, .ZoomOut)
     v.key(.Char { ch: '0' }, plain, .ZoomFit)
     if s.is_over() { return }
-    if s.offered.is_some() { v.key(.Escape, plain, .Cancel) }
     v.key(.Left, plain, .Nudge { dx: -1, dy: 0 })
     v.key(.Right, plain, .Nudge { dx: 1, dy: 0 })
     v.key(.Up, plain, .Nudge { dx: 0, dy: -1 })
@@ -98,7 +96,7 @@ fn grid(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pal
 fn Screen.seats(s: dots.view.Screen) -> Vec<dots.view.kit.Seat> {
     let seats: Vec<dots.view.kit.Seat> = []
     for i in 0..s.play.game.players {
-        seats.push(dots.view.kit.Seat { name: s.play.names[i].clone(), sub: status(s.play.game, i), score: s.shown[i], pen: s.play.pens[i], least: 62.0 })
+        seats.push(dots.view.kit.Seat { name: s.play.names[i].clone(), sub: status(s, i), time: time_left(s, i), score: s.shown[i], pen: s.play.pens[i], out: s.play.game.standing[i] != .Playing, least: if s.play.is_online() { 96.0 } else { 62.0 } })
     }
     move seats
 }
@@ -107,13 +105,13 @@ fn seats(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pa
     dots.view.kit.players(mut v, p, "players", s.seats().view_of(), s.leader(), room, if s.calm { 0.0 } else { s.now }, s.t(0))
 }
 
-/// Finishing takes two clicks, because a stray one would end the match for everybody.
+/// Opens the screen where the match can be ended, or its result.
 fn main_button(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, w: f32, h: f32, size: f32) {
     let kind: dots.view.kit.Kind = if s.shape() != .Wide && !s.is_over() { .Outline } else { .Primary }
-    dots.view.kit.button(mut v, p, "main", main_label(s), kind, size, .Fixed { pt: w }, h, s.t(1), if s.is_over() { .Again } else { .Finish })
+    dots.view.kit.button(mut v, p, "main", main_label(s), kind, size, .Fixed { pt: w }, h, s.t(1), .Go(if s.is_over() { .Result } else { .Leave }))
 }
 
-fn main_label(s: dots.view.Screen) -> str { if s.is_over() { "Реванш" } else if s.sure > 0.0 { "Точно завершити?" } else { "Завершити" } }
+fn main_label(s: dots.view.Screen) -> str { if s.is_over() { "Підсумок" } else { "Завершити" } }
 
 /// Cancel or confirm the dot that a tap has offered.
 fn choice(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, w: f32, h: f32) {
@@ -129,7 +127,7 @@ fn bar(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pale
     if s.is_over() { main_button(s, mut v, p, w, BAR_BUTTON, 17.0); return }
     if s.offered.is_some() { choice(s, mut v, p, w, BAR_BUTTON); return }
     let left = std.num.max<f32>(std.f32.round(w * 0.39), 148.0)
-    main_button(s, mut v, p, left, BAR_BUTTON, if s.sure > 0.0 { 14.5 } else { 16.0 })
+    main_button(s, mut v, p, left, BAR_BUTTON, 16.0)
     let font = ui.Font.aligned(15.0, dots.view.kit.REG, .Center)
     let room = w - left - 10.0
     v.text_box("hint", dots.view.kit.fit(hint(s), font, room), .Fixed { pt: room }, .Fixed { pt: BAR_BUTTON }, v.style(ui.Style { font, color: .Some(p.ink), text_trim: .Cap, opacity: s.t(2) }))

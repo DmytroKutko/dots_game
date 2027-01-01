@@ -11,8 +11,9 @@ const BARS: u64 = 4
 
 const STRIPS_PER_CANVAS: u64 = 40
 
-/// `live`: somebody may place a dot now. `calm`: only short fades, no waves and wobbles.
-@derive(Copy) pub struct Show { pub live: bool, pub calm: bool, pub radius: f32 = 8.0 }
+/// `live`: somebody may place a dot now. `calm`: only short fades, no waves and wobbles. `cover`: fill the
+/// box with a part of the sheet instead of showing it whole.
+@derive(Copy) pub struct Show { pub live: bool, pub calm: bool, pub radius: f32 = 8.0, pub cover: bool = false }
 
 fn rgb(r: u8, g: u8, b: u8) -> ui.Color { ui.Color.srgb(r, g, b, 1.0) }
 
@@ -70,7 +71,7 @@ fn capsule(mut c: ui.canvas.Ctx, p: ui.canvas.Pt, r: f32, reach: f32, a: f32, ex
 /// (0 blue, 1 red, 2 green, 3 purple). `live` shows hover for the human whose turn it is.
 pub fn draw(mut v: ui.View<dots.view.Msg>, key: str, b: dots.view.sheet.Sheet, g: dots.rules.Match, colors: [u64; 4], show: dots.view.sheet.Show, w: f32, h: f32) {
     let (live, calm) = (show.live, show.calm)
-    let c = b.cam(g, w, h)
+    let c = if show.cover { cover(g, w, h) } else { b.cam(g, w, h) }
     let size = ui.Size { w, h }
     let paper = dots.view.kit.palette(false).paper
     let inks: [ui.Color; 4] = [dots.view.kit.pen(colors[0]), dots.view.kit.pen(colors[1]), dots.view.kit.pen(colors[2]), dots.view.kit.pen(colors[3])]

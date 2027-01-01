@@ -2,7 +2,7 @@
 
 «Крапки»: a turn-based strategy game on squared paper for 2–4 players, written in the [Blood](https://github.com/anomalyco/blood) language for Windows, web and Android.
 
-> In early development: stage 2 of 4. Two people can play on one device: a Windows computer, a browser, or an Android phone or tablet.
+> In development: stage 2 of 4. Play against bots, on one device, or online with a friend or a stranger, on Windows, in a browser and on Android.
 
 ![A match of four players](design/screens/light/web/game_4_players.png)
 
@@ -25,6 +25,22 @@ For Android 9 and newer on 64-bit ARM, with the Android SDK, its NDK and Java 17
 ```sh
 ./scripts/build-android.sh && adb install -r build/android/dots.apk
 ```
+
+## Play online
+
+A build talks to one server. Without any setting it is the local one, which needs Docker:
+
+```sh
+npx supabase@3.8.0 start
+```
+
+For a hosted Supabase project copy `.env.prod.example` to `.env.prod`, fill in the address and the publishable key, and build with `DOTS_ENV=prod`:
+
+```sh
+DOTS_ENV=prod ./scripts/build-windows.sh
+```
+
+The server must be running when the game is built: its address goes into the build. A phone reaches the local server through USB after `adb reverse tcp:55321 tcp:55321`.
 
 ## Work on it
 

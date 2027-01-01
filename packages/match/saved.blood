@@ -1,15 +1,19 @@
 /// A match as bytes, so that a phone can close the game and open it again.
 ///
-/// Only the moves are kept. Opening plays them again by the rules, so damaged or made-up bytes cannot
+/// Only the moves are kept, without surrenders: a match with the server is asked from the server again.
+/// After a surrender on this device the match is not saved. Opening plays them again by the rules, so damaged or made-up bytes cannot
 /// give an impossible position: they give nothing.
 namespace dots.match
 
-const FORMAT: u8 = 1
+const FORMAT: u8 = 2
 
 pub fn State.save(s: dots.match.State) -> Vec<u8> {
+    if s.is_online() { return [] }
+    for i in 0..s.game.players { if s.game.standing[i] != .Playing { return [] } }
     let sheet = s.game.position.sheet
     let out: Vec<u8> = [FORMAT, sheet.w.to_u8(), sheet.h.to_u8(), s.game.players.to_u8(), if s.game.ending == .Some(.Agreed) { 1 } else { 0 }]
     for pen in s.pens { out.push(pen.to_u8()) }
+    for seat in s.seats { out.push(match seat { .Human | .Away => 0, .Bot(.Easy) => 1, .Bot(.Medium) => 2, .Bot(.Hard) => 3 }) }
     for name in s.names {
         let end = name.floor_char_boundary(std.num.min<u64>(name.len(), 255))
         out.push(end.to_u8())
@@ -23,7 +27,7 @@ pub fn State.save(s: dots.match.State) -> Vec<u8> {
 }
 
 pub fn State.open(data: [u8]) -> Option<dots.match.State> {
-    if data.len < 9 || data[0] != FORMAT { return .None }
+    if data.len < 13 || data[0] != FORMAT { return .None }
     let (w, h, players) = (data[1].to_u64(), data[2].to_u64(), data[3].to_u64())
     let size: Option<dots.rules.Sheet> = .None
     for known in [dots.rules.Sheet.small(), dots.rules.Sheet.medium(), dots.rules.Sheet.large()] {
@@ -39,7 +43,17 @@ pub fn State.open(data: [u8]) -> Option<dots.match.State> {
         seen[pen] = true
         pens[i] = pen
     }
-    let at: u64 = 9
+    let seats: [dots.match.Seat; 4] = [.Human, .Human, .Human, .Human]
+    for i in 0..4u64 {
+        match data[9 + i] {
+            0 => {}
+            1 => { seats[i] = .Bot(.Easy) }
+            2 => { seats[i] = .Bot(.Medium) }
+            3 => { seats[i] = .Bot(.Hard) }
+            _ => return .None
+        }
+    }
+    let at: u64 = 13
     let names: Vec<str> = []
     for _ in 0..players {
         if at >= data.len { return .None }
@@ -49,7 +63,8 @@ pub fn State.open(data: [u8]) -> Option<dots.match.State> {
         at = end
     }
     if (data.len - at) % 2 != 0 { return .None }
-    let s = State { game: dots.rules.Match.new(sheet, players), names, pens }
+    let s = State.seated(Table { sheet, names, seats }, 1)
+    s.pens = pens
     while at < data.len {
         let to = data[at].to_u64() + data[at + 1].to_u64() * 256
         if !s.may_place(to) { return .None }

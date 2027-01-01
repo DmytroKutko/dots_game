@@ -101,8 +101,9 @@ pub fn number(mut v: ui.View<dots.view.Msg>, key: str, value: f32, size: f32, fa
     v.describe_label("${std.f32.round(std.num.max<f32>(value, 0.0)).to_u64()}")
 }
 
-/// One player pill. `score` may be fractional while it rolls. `out`: resigned, drawn faded.
-pub struct Seat { pub name: str, pub sub: str, pub score: f32, pub pen: u64, pub out: bool = false, pub least: f32 = 0.0 }
+/// One player pill. `score` may be fractional while it rolls. `out`: resigned, drawn faded. `time`: what is
+/// left of the turn, for the grid, which has no place for `sub`.
+pub struct Seat { pub name: str, pub sub: str, pub time: str = "", pub score: f32, pub pen: u64, pub out: bool = false, pub least: f32 = 0.0 }
 
 /// Height of `players`.
 pub const PLAYERS_H: f32 = 64.0

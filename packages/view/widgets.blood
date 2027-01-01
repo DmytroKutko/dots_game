@@ -1,0 +1,219 @@
+/// Rows, segments, text fields and headings of the screens around the match.
+namespace dots.view.kit
+
+/// Height of a `nav_row`.
+pub const NAV_H: f32 = 63.0
+pub const SEGMENTS_H: f32 = 50.0
+pub const FIELD_H: f32 = 56.0
+
+/// Menu row with a title, a line under it, a rule above and an arrow that runs forward under the pointer.
+pub fn nav_row(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, title: str, sub: str, t: f32, move msg: dots.view.Msg) {
+    let f = feel(mut v, p, key)
+    let h = NAV_H
+    control(mut v, p, key, "$title. $sub", .Fill, h, t, f, 0.0, 0.0, ui.Style { bg: .Some(ui.Color.clear()), radius: 0.0 }) { mut v =>
+        v.rect("rule", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { bg: .Some(p.ink) }) })
+        ink(mut v, "ink", h) { mut c =>
+            if f.hot > 0.004 {
+                // The rule thickens from the pointer outwards and a dot drops in before the title.
+                let s = f.spot
+                c.line(pt(lerp(s.x, 0.0, f.hot), 1.0), pt(lerp(s.x, s.w, f.hot), 1.0), round(6.0 * f.hot, p.ink))
+                blob(mut c, 6.0, 22.0, 13.0 * f.hot, p.ink, 0.0)
+            }
+        }
+        let shift = v.style(ui.Style { pad: ui.Insets { left: 18.0 * f.hot, top: 0.0, right: 34.0, bottom: 0.0 } })
+        v.col("words", ui.Box { h: .Fixed { pt: h }, style: shift }) { mut v =>
+            v.spacer("top", .Fixed { pt: 1.0 }, .Fixed { pt: 9.0 })
+            v.text_box("title", title, .Fill, .Fixed { pt: 26.0 }, v.style(ui.Style { font: font(19.0, SEMI), color: .Some(p.ink), text_trim: .Cap }))
+            v.text_box("sub", sub, .Fill, .Fixed { pt: 21.0 }, v.style(ui.Style { font: font(15.0, REG), color: .Some(p.ink), text_trim: .Cap }))
+        }
+        v.row("end", ui.Box { h: .Fixed { pt: h }, justify: .End }) { mut v =>
+            v.stack("arrow", ui.Box.fixed(26.0, h)) { mut v =>
+                ink(mut v, "icon", h) { mut c => dots.view.kit.icon(mut c, .Arrow, 11.0, h * 0.5 + 1.0, 22.0, p.ink, f.hot) }
+            }
+        }
+    }
+    v.on_click(move msg)
+}
+
+/// A choice of one; the filled pill slides between the options. Left and Right step through them while
+/// one has the keyboard focus. `label` is for screen readers: a visible caption is the caller's.
+pub fn segments(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, label: str, options: [str], on: u64, h: f32, t: f32, pick: fn(u64) -> dots.view.Msg) {
+    let n = options.len
+    if n == 0 { return }
+    let left = std.num.max<f32>(0.0, v.spring("${key}~left", on.to_f32(), LEFT_EDGE))
+    let right = std.num.min<f32>(n.to_f32(), v.spring("${key}~right", on.to_f32() + 1.0, RIGHT_EDGE))
+    let outer = v.style(ui.Style { opacity: clamp01(t), pad: ui.Insets { left: 0.0, top: RISE * (1.0 - clamp01(t)), right: 0.0, bottom: 0.0 } })
+    v.stack(key, ui.Box { h: .Fixed { pt: h }, style: outer }) { mut v =>
+        let frame = v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 10.0, clip_children: true })
+        v.stack("frame", ui.Box { h: .Fixed { pt: h }, style: frame }) { mut v =>
+            v.decorative()
+            let tracks: [ui.GridTrack; 3] = [.Fr { n: left + 0.0001 }, .Fr { n: std.num.max<f32>(right - left, 0.2) }, .Fr { n: n.to_f32() - right + 0.0001 }]
+            v.grid("slide", ui.Box { h: .Fixed { pt: h } }, tracks) { mut v =>
+                v.spacer("before", .Fill, .Fixed { pt: h })
+                v.rect("pill", ui.Box { h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(p.ink), radius: 10.0 }) })
+                v.spacer("after", .Fill, .Fixed { pt: h })
+            }
+            v.rect("edge", ui.Box { h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 10.0, border_w: 2.0, border: .Some(p.ink) }) })
+        }
+        v.row("options", ui.Box { h: .Fixed { pt: h } }) { mut v =>
+            for i in 0..n {
+                let at = i.to_f32()
+                option(mut v, p, "$i", options[i], h, covered(left, right, at + 0.3, at + 0.7), i == on)
+                v.on_click(pick(i))
+                if on > 0 { v.on_key(.Left, ui.Mods {}, pick(on - 1)) }
+                if on + 1 < n { v.on_key(.Right, ui.Mods {}, pick(on + 1)) }
+            }
+        }
+    }
+    v.describe_label(label)
+}
+
+/// One option; `lit` is how much of its label the pill covers.
+fn option(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, label: str, h: f32, lit: f32, on: bool) {
+    let f = feel(mut v, p, key)
+    let size: f32 = 16.0
+    let wide = measure(label, centred(size, SEMI))
+    control(mut v, p, key, label, .Fill, h, 1.0, f, 0.0, 0.0, ui.Style { radius: 8.0 }) { mut v =>
+        let line = f.hot * (1.0 - lit)
+        if line > 0.01 {
+            ink(mut v, "line", h) { mut c =>
+                let mid = f.spot.w * 0.5
+                let from = std.num.max<f32>(mid - wide * 0.5, std.num.min<f32>(mid + wide * 0.5, f.spot.x))
+                c.line(pt(lerp(from, mid - wide * 0.5, line), h - 13.0), pt(lerp(from, mid + wide * 0.5, line), h - 13.0), round(3.0 * line, p.ink))
+            }
+        }
+        v.text_box("label", label, .Fill, .Fixed { pt: h }, v.style(ui.Style { font: centred(size, SEMI), color: .Some(mix(p.ink, p.on_ink, lit)), text_trim: .Cap }))
+    }
+    v.describe_radio(on)
+}
+
+/// A pen colour readable on the current background.
+fn pen_on(p: dots.view.kit.Palette, i: u64) -> ui.Color { if p.dark { mix(pen(i), p.ink, 0.35) } else { pen(i) } }
+
+/// Pen marker on a paper disc. A changing `now` makes the blot breathe.
+pub fn marker_at(mut v: ui.View<dots.view.Msg>, key: str, pen: u64, size: f32, now: f32, t: f32) {
+    v.canvas(key, ui.Size.new(size, size)) { mut c, _ =>
+        let m = size * 0.5
+        dot(mut c, m, m, m, rgb(254u8, 254u8, 251u8))
+        blob(mut c, m, m, size * 0.76 * pop(t), dots.view.kit.pen(pen), now + pen.to_f32())
+    }
+    v.decorative()
+}
+
+/// What an input line looks like. `mark`: a pen marker before the text, `line`: a rule under it instead of
+/// a frame around it.
+@derive(Copy) pub struct Line { pub size: f32 = 20.0, pub h: f32 = FIELD_H, pub pen: u64 = 0, pub mark: bool = false, pub line: bool = false, pub now: f32 = 0.0, pub t: f32 = 1.0 }
+
+/// An input line. `label` is its name for screen readers and the hint while it is empty. The id of the field
+/// itself is `key` / "row" / "field". `done` is what Enter does in it.
+pub fn input(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, label: str, value: str, l: dots.view.kit.Line, send: fn(str) -> dots.view.Msg, move done: Option<dots.view.Msg>) {
+    let id = v.scope_id().child(key).child("row").child("field")
+    let on = p.touch.typing == id
+    let focus = clamp01(v.spring("${key}~focus", if on { 1.0 } else { 0.0 }, HOVER))
+    let outer = v.style(ui.Style { opacity: clamp01(l.t), pad: ui.Insets { left: 0.0, top: RISE * (1.0 - clamp01(l.t)), right: 0.0, bottom: 0.0 } })
+    v.stack(key, ui.Box { h: .Fixed { pt: l.h }, style: outer }) { mut v =>
+        v.spacer_styled("noring", .Fixed { pt: 1.0 }, .Fixed { pt: 1.0 }, v.style(ui.Style { opacity: 0.0, focus_for: id }))
+        if l.line {
+            v.col("under", ui.Box { h: .Fixed { pt: l.h }, justify: .End }) { mut v =>
+                v.decorative()
+                v.rect("rule", ui.Box { h: .Fixed { pt: 2.0 + 2.0 * focus }, style: v.style(ui.Style { bg: .Some(mix(p.ink, pen_on(p, l.pen), focus)) }) })
+            }
+        } else {
+            v.rect("frame", ui.Box { h: .Fixed { pt: l.h }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 10.0, border_w: 2.0 + 1.5 * focus, border: .Some(mix(p.ink, pen_on(p, l.pen), focus)) }) })
+            v.decorative()
+        }
+        let side: f32 = if l.line { 0.0 } else { 14.0 }
+        v.row("row", ui.Box { h: .Fixed { pt: l.h }, gap: 14.0, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
+            if l.mark { marker_at(mut v, "pen", l.pen, 24.0, l.now, l.t) }
+            let f = font(l.size, SEMI)
+            // While the line is empty the field shows its label as a hint, in the same style.
+            let f = if value.is_empty() { font(std.num.min<f32>(l.size, 18.0), REG) } else { f }
+            let st = v.style(ui.Style { font: f, color: .Some(if value.is_empty() { p.muted } else { p.ink }), caret_ink: .Some(pen_on(p, l.pen)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(2.0, 0.0) })
+            v.field("field", label, value, ui.FieldSpec { h: .Fixed { pt: l.h - 6.0 }, font: .Some(f), style: st }, |move s| send(s))
+            if done is .Some(msg) { v.on_key(.Enter, ui.Mods {}, msg) }
+        }
+    }
+}
+
+// ---- Text --------------------------------------------------------------------------------------
+
+/// Breaks `s` at its spaces into lines at most `width` wide. A single longer word is shortened.
+pub fn wrap(s: str, f: ui.Font, width: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    let line = ""
+    for word in s.split(" ") {
+        let longer = if line.is_empty() { word.clone() } else { "$line $word" }
+        if line.is_empty() || measure(longer, f) <= width { line = longer } else {
+            out.push(fit(line, f, width))
+            line = word.clone()
+        }
+    }
+    if !line.is_empty() { out.push(fit(line, f, width)) }
+    move out
+}
+
+fn leading(size: f32) -> f32 { std.f32.round(size * 1.45) }
+
+/// Height `para` takes.
+pub fn para_h(s: str, size: f32, width: f32) -> f32 { leading(size) * wrap(s, font(size, REG), width).len().to_f32() }
+
+/// A paragraph; `t` raises and fades it in.
+pub fn para(mut v: ui.View<dots.view.Msg>, key: str, s: str, size: f32, color: ui.Color, width: f32, t: f32) {
+    let f = font(size, REG)
+    let h = leading(size)
+    let lines = wrap(s, f, width)
+    rising(mut v, key, h * lines.len().to_f32(), t) { mut v =>
+        v.col("lines", ui.Box {}) { mut v =>
+            v.decorative()
+            for i in 0..lines.len() { v.text_box("$i", lines[i], .Fill, .Fixed { pt: h }, v.style(ui.Style { font: f, color: .Some(color), text_trim: .Cap })) }
+        }
+    }
+    v.describe_label(s)
+}
+
+/// A strip of fixed height whose contents rise and fade in with `t`. The layout around it never moves.
+fn rising(mut v: ui.View<dots.view.Msg>, key: str, h: f32, t: f32, body: |mut ui.View<dots.view.Msg>| -> ()) {
+    let k = clamp01(t)
+    let st = v.style(ui.Style { opacity: k, pad: ui.Insets { left: 0.0, top: RISE * (1.0 - k), right: 0.0, bottom: 0.0 } })
+    v.stack(key, ui.Box { h: .Fixed { pt: h }, style: st }) { mut v => body(mut v) }
+}
+
+/// One line of text in a strip of height `h`, shortened when it is too long.
+pub fn line(mut v: ui.View<dots.view.Msg>, key: str, s: str, f: ui.Font, h: f32, color: ui.Color, width: f32, t: f32) {
+    rising(mut v, key, h, t) { mut v => v.text_box("s", fit(s, f, width), .Fill, .Fixed { pt: h }, v.style(ui.Style { font: f, color: .Some(color), text_trim: .Cap })) }
+}
+
+/// Height of a heading whose largest size is `most`.
+pub fn heading_h(most: f32) -> f32 { std.f32.round(most * 1.2) }
+
+/// A heading, as large as `width` allows but at most `most`.
+pub fn heading(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, s: str, most: f32, width: f32, t: f32) {
+    heading_in(mut v, p, s, most, heading_h(most), width, t)
+}
+
+/// The same in a strip of height `h`.
+pub fn heading_in(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, s: str, most: f32, h: f32, width: f32, t: f32) {
+    let wide = measure(s, font(most, BOLD))
+    let size = if wide <= width { most } else { std.num.max<f32>(18.0, std.f32.floor(most * width / wide)) }
+    line(mut v, "heading", s, font(size, BOLD), h, p.ink, width, t)
+    v.describe_heading()
+}
+
+/// Short message sliding in at the bottom; `t` is how much of it has come. It never takes input.
+pub fn toast(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, s: str, room: f32, low: f32, t: f32) {
+    if t <= 0.0 || s.is_empty() { return }
+    let k = clamp01(t)
+    let f = font(16.0, SEMI)
+    let label = fit(s, f, room - 86.0)
+    let w = std.f32.ceil(measure(label, f)) + 66.0
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("toast", ui.Box { h: .Fill, justify: .End, align: .Center, style: over, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: low + 4.0 + 20.0 * k } }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(p.ink), radius: 10.0, opacity: k, scale: 0.9 + 0.1 * k, shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: 0.22 })
+        v.row("card", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 52.0 }, style: st, align: .Center, gap: 12.0, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            v.canvas("dot", ui.Size.new(14.0, 14.0)) { mut c, _ => blob(mut c, 7.0, 7.0, 15.0 * pop(k), p.on_ink, 0.0) }
+            v.decorative()
+            v.text_box("label", label, .Fill, .Fixed { pt: 52.0 }, v.style(ui.Style { font: f, color: .Some(p.on_ink), text_trim: .Cap }))
+            v.describe_live_polite()
+        }
+    }
+}

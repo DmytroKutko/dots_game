@@ -35,6 +35,12 @@ Every animation of the game: how long it takes, how it moves, and what is left o
 | Scores roll | At least two points a second, rate 5 when far | At once |
 | Button under the pointer fills with ink from where it entered | Spring, 0.34 s in and 0.30 s out | At once |
 | Button pressed | Spring, 0.12 s down and 0.42 s back | At once |
+| One screen changes into another | Ink covers the window and uncovers the next screen | At once |
+| Choice in a row of options | The highlight glides like the one of the players | At once |
+| Short message | Slides in, stays, fades | Fades |
+| Result after the last move | The sheet stays in sight for 1.5 s first | The same |
+| Demo match in the menu | Plays itself, then the ink wipes the sheet | Stands still |
+| Dot of the title | Drops and bounces above the letters | Stands still |
 | Theme changes | 0.22 s, ease in-out | The same |
 | Clean page for a rematch | 0.5 s | Fades |
 

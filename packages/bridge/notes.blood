@@ -1,0 +1,41 @@
+/// The same short notes between the game and every host, so that Windows, the browser and Android differ
+/// only in how they carry them. A note is text: its kind, then fields, each on its own line; the last field
+/// may have lines of its own.
+///
+/// From the game:
+///   ask     id, path, token, body    send POST with JSON to the server
+///   keep    settings                 keep this text on the device
+/// To the game:
+///   answer  id, status, body         status 0 means that there was no answer
+///   kept    settings                 what was kept the last time, once, at the start
+namespace dots.bridge
+
+/// Everything the game wants from the host since the last call.
+pub fn take(mut a: dots.view.App) -> Vec<str> {
+    let out: Vec<str> = []
+    for effect in move a.settings.take() {
+        match move effect { .Save(settings) => out.push("keep\n${write_settings(settings)}") }
+    }
+    for r in move std.mem.replace(mut a.requests, []) { out.push("ask\n${r.id}\n${r.path}\n${r.token}\n${r.body}") }
+    move out
+}
+
+/// A note from the host. Anything that is not one is ignored.
+pub fn give(mut a: dots.view.App, note: str) {
+    let (kind, rest) = cut(note)
+    match kind {
+        "kept" => a.adopt(read_settings(rest))
+        "answer" => {
+            let (id, tail) = cut(rest)
+            let (status, body) = cut(tail)
+            a.answered(id.parse_u64() ?? 0, status.parse_u64() ?? 0, body)
+        }
+        _ => {}
+    }
+}
+
+/// The first line and everything after it.
+fn cut(s: str) -> (str, str) {
+    for i in 0..s.len() { if s.byte(i) == 10u8 { return (s[0..i].clone(), s[i + 1..s.len()].clone()) } }
+    (s.clone(), "")
+}

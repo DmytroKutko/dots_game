@@ -1,0 +1,191 @@
+/// Screens of playing with others: the name, the search, friends and their room.
+namespace dots.view
+
+fn typed_nick(s: str) -> dots.view.Msg { .Nick(s.clone()) }
+fn typed_code(s: str) -> dots.view.Msg { .Code(s.clone()) }
+fn typed_seek(s: str) -> dots.view.Msg { .Seek(s.clone()) }
+fn room_sheet(i: u64) -> dots.view.Msg { .RoomSheet(i) }
+
+/// What to say about the server right now, or nothing.
+fn App.server_line(a: dots.view.App) -> str {
+    let o = a.online.state
+    if o.trouble is .Some(t) { return trouble(t) }
+    if o.lost { return "Немає зв’язку із сервером. Пробую ще раз…" }
+    if o.account == .Entering { return "З’єднуюся із сервером…" }
+    ""
+}
+
+const NOTE_H: f32 = 44.0
+
+/// Two lines are kept for the message, so nothing jumps when it comes.
+fn App.note(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, wide: f32, calm: str) {
+    let said = a.server_line()
+    let text = if said.is_empty() { calm } else { said }
+    v.stack("note", ui.Box { h: .Fixed { pt: NOTE_H } }) { mut v => dots.view.kit.para(mut v, "s", text, 15.0, p.ink, wide, a.t(4)) }
+    v.describe_live_polite()
+}
+
+fn nickname(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let low = a.is_squeezed(p) && a.screen.shape() == .Short
+    let probe = a.plan(0.0, 0.0)
+    let about = "Його бачитимуть суперники й за ним тебе знайдуть друзі. Нікнейм належить лише тобі: інший гравець його не займе."
+    let n = a.fit(Need { panel: stacked(dots.view.kit.heading_h(probe.most) + dots.view.kit.para_h(about, 16.0, probe.panel) + dots.view.kit.FIELD_H + NOTE_H, 4), foot: if low { 0.0 } else if a.screen.shape() == .Short { 50.0 } else { PLAY_H }, spare: true })
+    a.page_with(mut v, "nickname", n, { mut v => a.top(mut v, p, n, "Твій нікнейм", "Гра онлайн", "Назад") }, { mut v =>
+        a.head(mut v, p, n, "Твій нікнейм", n.most)
+        if !low { dots.view.kit.para(mut v, "about", about, 16.0, p.ink, n.panel, a.t(2)) }
+        dots.view.kit.input(mut v, p, "nick", "Нікнейм, до 20 символів", a.nick, dots.view.kit.Line { t: a.t(3) }, typed_nick, .Some(.KeepNick))
+        a.note(mut v, p, n.panel, "Пошта й пароль не потрібні.")
+    }, { mut v => a.sheet(mut v, p, n, .Demo) }, { mut v =>
+        let ready = !a.nick.is_empty()
+        dots.view.kit.button(mut v, p, "keep", if a.online.state.is_busy() && ready && a.online.state.account != .Entering { "Перевіряю…" } else { "Зберегти" }, .Primary, 20.0, .Fill, n.play_h(), if ready { a.t(4) } else { 0.45 * a.t(4) }, .KeepNick)
+    })
+}
+
+/// After so many seconds alone the game offers a bot.
+const LONELY: f32 = 30.0
+
+fn searching(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let probe = a.plan(0.0, 0.0)
+    let players: u64 = if a.online.state.search is .Some(s) { s.players } else { 1 }
+    let seconds: f32 = if a.online.state.search is .Some(s) { s.seconds } else { 0.0 }
+    let lonely = players < 2 && seconds >= LONELY
+    let title = if lonely { "Зараз замало гравців" } else { "Шукаємо суперників" }
+    let about = if lonely { "За 30 секунд ніхто не приєднався. Зіграй із ботом або чекай далі: партія почнеться сама." } else { "Учотирьох партія почнеться одразу, удвох або втрьох через 30 секунд пошуку." }
+    let n = a.fit(Need { panel: stacked(72.0 + dots.view.kit.heading_h(probe.most * 0.7) + 44.0 + 3.0 * 24.0 + NOTE_H, 5), foot: if a.screen.shape() == .Short { 50.0 } else { 2.0 * 54.0 + 10.0 }, spare: true })
+    a.page_with(mut v, "search", n, { mut v => a.top(mut v, p, n, title, "Швидка гра", "Скасувати пошук") }, { mut v =>
+        dots.view.kit.line(mut v, "clock", clock(std.f32.floor(seconds)), dots.view.kit.font(if n.shape == .Short { 42.0 } else { 60.0 }, dots.view.kit.BOLD), if n.shape == .Short { 48.0 } else { 72.0 }, p.ink, n.panel, a.t(1))
+        a.head(mut v, p, n, title, probe.most * 0.7)
+        v.canvas("seats", ui.Size.new(n.panel, 44.0)) { mut c, _ =>
+            for i in 0..4u64 {
+                let x = 22.0 + 56.0 * i.to_f32()
+                if i < players { dots.view.kit.blob(mut c, x, 22.0, 34.0, dots.view.kit.pen(i), a.breath() + i.to_f32()) } else { vacant(mut c, x, 22.0, 15.0, p.muted, a.breath()) }
+            }
+        }
+        v.describe_label("Знайдено гравців: $players з 4")
+        let trouble = a.server_line()
+        if n.shape == .Short && !trouble.is_empty() {
+            a.note(mut v, p, n.panel, "")
+        } else {
+            v.stack("about", ui.Box { h: .Fixed { pt: 72.0 } }) { mut v => dots.view.kit.para(mut v, "s", about, 16.0, p.ink, n.panel, a.t(3)) }
+            if n.shape != .Short { a.note(mut v, p, n.panel, "") }
+        }
+    }, { mut v => a.sheet(mut v, p, n, .Demo) }, { mut v =>
+        let bot = if lonely { dots.view.kit.Kind.Primary } else { dots.view.kit.Kind.Outline }
+        if n.shape == .Short {
+            let half = (n.panel - 10.0) * 0.5
+            v.row("both", ui.Box { h: .Fixed { pt: 50.0 }, gap: 10.0 }) { mut v =>
+                dots.view.kit.button(mut v, p, "bot", "Грати з ботом", bot, 16.0, .Fixed { pt: half }, 50.0, a.t(5), .Go(.Bots))
+                dots.view.kit.button(mut v, p, "stop", "Скасувати", .Ghost, 16.0, .Fixed { pt: half }, 50.0, a.t(6), .StopSearch)
+            }
+            return
+        }
+        dots.view.kit.button(mut v, p, "bot", "Грати з ботом", bot, 17.0, .Fill, 54.0, a.t(5), .Go(.Bots))
+        dots.view.kit.button(mut v, p, "stop", "Скасувати", .Ghost, 17.0, .Fill, 54.0, a.t(6), .StopSearch)
+    })
+}
+
+/// A free place: a slowly turning dashed ring.
+fn vacant(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color, turn: f32) {
+    for i in 0..8u64 {
+        let from = i.to_f32() * 0.7854 + turn * 0.4
+        c.arc(ui.canvas.Pt.new(x, y), r, from, from + 0.45, ui.canvas.StrokeStyle { width: 2.0, ink, caps: ui.CAP_ROUND })
+    }
+}
+
+fn friends(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let probe = a.plan(0.0, 0.0)
+    let invites = a.online.state.invites
+    let low = a.is_squeezed(p) && a.screen.shape() == .Short
+    let form = 20.0 + 26.0 + 14.0 + (if invites.len() > 0 { invites.len().to_f32() * 68.0 } else { 48.0 }) + 20.0
+    let n = a.plan(stacked(dots.view.kit.heading_h(probe.most) + 58.0 + 2.0 + CAPTION + dots.view.kit.FIELD_H + 52.0 + NOTE_H, 7), form)
+    a.page(mut v, "friends", n, { mut v => a.top(mut v, p, n, "Збери друзів", "Гра з друзями", "Назад до меню") }, { mut v =>
+        a.head(mut v, p, n, "Збери друзів", n.most)
+        if !low { dots.view.kit.button(mut v, p, "create", "Створити кімнату", .Primary, 18.0, .Fill, if n.shape == .Short { 50.0 } else { 58.0 }, a.t(2), .CreateRoom) }
+        if n.shape != .Short { v.rect("rule", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { bg: .Some(p.ink), opacity: a.t(3) }) }) }
+        if !low { dots.view.kit.line(mut v, "or", "Або увійди за кодом", dots.view.kit.font(16.0, dots.view.kit.SEMI), CAPTION, p.ink, n.panel, a.t(3)) }
+        dots.view.kit.input(mut v, p, "code", "Код кімнати", a.code, dots.view.kit.Line { size: 24.0, t: a.t(3) }, typed_code, if a.code.len() == 6 { .Some(.EnterRoom) } else { .None })
+        let whole = a.code.len() == 6
+        dots.view.kit.button(mut v, p, "enter", "Увійти в кімнату", .Outline, 17.0, .Fill, 52.0, if whole { a.t(4) } else { 0.45 * a.t(4) }, .EnterRoom)
+        a.note(mut v, p, n.panel, "")
+    }, { mut v => a.form(mut v, p, n) { mut v, w =>
+        dots.view.kit.line(mut v, "title", "Запрошення", dots.view.kit.font(20.0, dots.view.kit.BOLD), 26.0, p.ink, w, a.t(2))
+        v.spacer("gap", .Fixed { pt: 1.0 }, .Fixed { pt: 14.0 })
+        if invites.len() == 0 { dots.view.kit.para(mut v, "none", "Поки що ніхто не кличе. Запрошення з’явиться тут.", 15.0, p.muted, w, a.t(3)) }
+        for i in 0..invites.len() {
+            v.row("invite$i", ui.Box { h: .Fixed { pt: 68.0 }, gap: 8.0, align: .Center }) { mut v =>
+                dots.view.kit.line(mut v, "from", invites[i].from, dots.view.kit.font(18.0, dots.view.kit.SEMI), 44.0, p.ink, w - 236.0, a.t(3))
+                dots.view.kit.button(mut v, p, "yes", "Увійти", .Primary, 15.0, .Fixed { pt: 100.0 }, 44.0, a.t(3), .Accept(invites[i].code.clone()))
+                dots.view.kit.button(mut v, p, "no", "Відхилити", .Outline, 15.0, .Fixed { pt: 120.0 }, 44.0, a.t(3), .Decline(invites[i].code.clone()))
+            }
+        }
+    } })
+}
+
+fn room(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let probe = a.plan(0.0, 0.0)
+    let o = a.online.state
+    let hosting = a.is_host()
+    let low = a.is_squeezed(p)
+    let code = if o.room is .Some(r) { "${r.code[0..3]} ${r.code[3..6]}" } else { "" }
+    let seat_h: f32 = if a.screen.shape() == .Short { 40.0 } else { 56.0 }
+    let guests = if o.room is .Some(r) { r.players.len() } else { 0 }
+    let recent = if hosting { o.recent.len() } else { 0 }
+    let form = 20.0 + 26.0 + 14.0 + 4.0 * 56.0 + (if hosting { 26.0 + CAPTION + 8.0 + dots.view.kit.FIELD_H + 10.0 + 48.0 + recent.to_f32() * 60.0 } else { 0.0 }) + 20.0
+    let n = a.fit(Need { panel: stacked(dots.view.kit.heading_h(probe.most) + CAPTION + 62.0 + CHOICE_H + NOTE_H, 5), form, foot: if low { 0.0 } else if a.screen.shape() == .Short { 50.0 } else { PLAY_H } })
+    a.page_with(mut v, "room", n, { mut v => a.top(mut v, p, n, if hosting { "Запроси гравців" } else { "Чекаємо старту" }, "Гра з друзями", "Вийти з кімнати") }, { mut v =>
+        a.head(mut v, p, n, if hosting { "Запроси гравців" } else { "Чекаємо старту" }, n.most)
+        if low && n.shape == .Tall { return }
+        if n.shape != .Short { dots.view.kit.line(mut v, "label", "Код кімнати", dots.view.kit.font(16.0, dots.view.kit.REG), CAPTION, p.ink, n.panel, a.t(2)) }
+        dots.view.kit.line(mut v, "code", code, dots.view.kit.font(if n.shape == .Short { 36.0 } else { 44.0 }, dots.view.kit.BOLD), if n.shape == .Short { 48.0 } else { 62.0 }, p.ink, n.panel, a.t(2))
+        let sheet: u64 = if o.room is .Some(r) { if r.sheet == dots.rules.Sheet.small() { 0 } else if r.sheet == dots.rules.Sheet.large() { 2 } else { 1 } } else { 1 }
+        if hosting {
+            a.choice(mut v, p, "size", "Розмір листка", SHEETS, sheet, 3, room_sheet)
+        } else {
+            dots.view.kit.line(mut v, "sheet", "Листок ${SHEETS[sheet]}", dots.view.kit.font(17.0, dots.view.kit.SEMI), CHOICE_H, p.ink, n.panel, a.t(3))
+        }
+        a.note(mut v, p, n.panel, if hosting { "На кожен хід буде 60 секунд." } else { "Партію почне той, хто створив кімнату." })
+    }, { mut v => a.form(mut v, p, n) { mut v, w =>
+        if !low { dots.view.kit.line(mut v, "title", "Гравці", dots.view.kit.font(20.0, dots.view.kit.BOLD), 26.0, p.ink, w, a.t(2)) }
+        v.spacer("gap", .Fixed { pt: 1.0 }, .Fixed { pt: if low { 0.0 } else { 14.0 } })
+        for i in 0..(if low { 0u64 } else { 4 }) {
+            let taken = i < guests
+            let (name, about) = if o.room is .Some(r) { if taken { (r.players[i].name.clone(), if r.players[i].host { "створив кімнату" } else { "приєднався" }) } else { ("Вільне місце", "") } } else { ("Вільне місце", "") }
+            v.row("guest$i", ui.Box { h: .Fixed { pt: seat_h }, gap: 14.0, align: .Center }) { mut v =>
+                v.canvas("mark", ui.Size.new(28.0, 28.0)) { mut c, _ => if taken { dots.view.kit.blob(mut c, 14.0, 14.0, 24.0, p.ink, a.breath() + i.to_f32()) } else { vacant(mut c, 14.0, 14.0, 11.0, p.muted, a.breath()) } }
+                v.decorative()
+                let text = if about.is_empty() { name } else { "$name, $about" }
+                dots.view.kit.line(mut v, "name", text, dots.view.kit.font(17.0, if taken { dots.view.kit.SEMI } else { dots.view.kit.REG }), seat_h, if taken { p.ink } else { p.muted }, w - 42.0, a.t(3 + i))
+            }
+        }
+        if !hosting { return }
+        v.spacer("gap2", .Fixed { pt: 1.0 }, .Fixed { pt: if low { 0.0 } else if n.shape == .Short { 10.0 } else { 26.0 } })
+        dots.view.kit.line(mut v, "ask", "Запросити за нікнеймом", dots.view.kit.font(16.0, dots.view.kit.SEMI), CAPTION, p.ink, w, a.t(6))
+        v.spacer("gap3", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+        dots.view.kit.input(mut v, p, "seek", "Нікнейм друга", a.seek, dots.view.kit.Line { t: a.t(6) }, typed_seek, if a.seek.is_empty() { .None } else { .Some(.InviteSought) })
+        v.spacer("gap4", .Fixed { pt: 1.0 }, .Fixed { pt: 10.0 })
+        dots.view.kit.button(mut v, p, "invite", "Запросити", .Outline, 16.0, .Fill, 48.0, if a.seek.is_empty() { 0.45 * a.t(6) } else { a.t(6) }, .InviteSought)
+        for i in 0..recent {
+            let person = o.recent[i]
+            v.row("recent$i", ui.Box { h: .Fixed { pt: 60.0 }, gap: 10.0, align: .Center }) { mut v =>
+                dots.view.kit.line(mut v, "name", "${person.name}, ${person_status(person.status)}", dots.view.kit.font(16.0, dots.view.kit.SEMI), 44.0, p.ink, w - 140.0, a.t(7))
+                if o.invited.contains(person.name) {
+                    dots.view.kit.line(mut v, "sent", "Запрошено", dots.view.kit.font(15.0, dots.view.kit.REG), 44.0, p.muted, 120.0, 1.0)
+                } else if person.status == .Online {
+                    dots.view.kit.button(mut v, p, "call", "Запросити", .Outline, 15.0, .Fixed { pt: 120.0 }, 44.0, a.t(7), .Invite(person.name.clone()))
+                }
+            }
+        }
+    } }, { mut v =>
+        if hosting {
+            dots.view.kit.button(mut v, p, "start", if guests >= 2 { "Грати" } else { "Чекаємо на гравців" }, .Primary, 20.0, .Fill, n.play_h(), if guests >= 2 { a.t(4) } else { 0.45 * a.t(4) }, .StartRoom)
+        } else {
+            dots.view.kit.button(mut v, p, "out", "Вийти з кімнати", .Outline, 17.0, .Fill, n.play_h(), a.t(4), .Back)
+        }
+    })
+}
+
+fn App.is_host(a: dots.view.App) -> bool {
+    let .Some(r) = a.online.state.room else { return false }
+    for g in r.players { if g.host { return g.name == a.online.state.name } }
+    false
+}

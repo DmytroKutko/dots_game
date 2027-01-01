@@ -31,8 +31,8 @@
 ## Branch `feature/01-foundation`
 
 - [x] `store`: `Store.new(state)`, `Store.send(event, reduce)`, `Store.take() -> Vec<Effect>`; effects come out once and in order.
-- [x] `settings`: `Settings`, port `SettingsRepository { load, save }`, `State`, `Event`, `Effect`, `reduce`, `perform`, `tidy(name)`.
-- [x] `storage`: `SettingsRepository.File(dir)` with its own file shape; damaged file reported, unknown words become defaults.
+- [x] `settings`: `Settings`, `State`, `Event`, `Effect`, `reduce`, `tidy(name)`.
+- [x] Saved settings with their own file shape: unknown words become defaults. Since stage 2 in `bridge`, see [`0009`](../decisions/0009-notes-and-system-network.md).
 - [x] `scripts/check-boundaries.sh`, `scripts/verify.sh`, CI on Linux.
 - [x] `AGENTS.md`, `skills/`, decision records 0001–0004.
 

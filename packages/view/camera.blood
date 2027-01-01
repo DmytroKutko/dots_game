@@ -25,6 +25,13 @@ pub fn Sheet.cam(b: dots.view.sheet.Sheet, g: dots.rules.Match, w: f32, h: f32) 
     Cam { s, ox: w * 0.5 - limit(b.cx, g.position.sheet.w, w / s, slack) * s, oy: h * 0.5 - limit(b.cy, g.position.sheet.h, h / s, slack) * s }
 }
 
+/// The part of the sheet that the design shows beside the menu, always filling the box.
+fn cover(g: dots.rules.Match, w: f32, h: f32) -> dots.view.sheet.Cam {
+    let (fw, fh) = ((g.position.sheet.w - 1).to_f32(), (g.position.sheet.h - 1).to_f32())
+    let s = std.f32.max(w / (0.63 * fw), h / (0.833 * fh))
+    Cam { s, ox: w * 0.5 - 0.415 * fw * s, oy: h * 0.5 - 0.503 * fh * s }
+}
+
 /// The intersection nearest to a point of the box, if the point is on the field.
 pub fn Sheet.hit(b: dots.view.sheet.Sheet, g: dots.rules.Match, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
     if x < 0.0 || y < 0.0 || x > w || y > h { return .None }

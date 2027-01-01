@@ -9,6 +9,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import java.nio.charset.StandardCharsets;
 import org.bloodlang.ui.BloodView;
 
 /** Holds the View of the game. Everything on the screen is drawn by Blood. */
@@ -19,6 +20,10 @@ public final class GameActivity extends Activity {
 
     /** Known to android.blood. */
     private static final int THEME = 1;
+    private static final int NOTE = 2;
+
+    /** Where notes of the game go; the game calls from its own thread. */
+    private static volatile Device device;
 
     private static final int EDGE_TO_EDGE = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
@@ -41,10 +46,22 @@ public final class GameActivity extends Activity {
             game.setSystemUiVisibility(EDGE_TO_EDGE);
         }
         setContentView(game);
+        BloodView view = game;
+        device = new Device(getApplicationContext(), note -> {
+            view.postEvent(NOTE, note.getBytes(StandardCharsets.UTF_8));
+            view.post(view::requestFrame);
+        });
+    }
+
+    /** Called by jni/notes.c. */
+    static void note(byte[] text) {
+        Device now = device;
+        if (now != null) now.note(new String(text, StandardCharsets.UTF_8));
     }
 
     @Override public void onAttachedToWindow() {
         super.onAttachedToWindow();
+        device.start();
         tellTheme();
         fitStatusBar();
     }
