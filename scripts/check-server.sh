@@ -8,7 +8,7 @@ mkdir -p build
 ./scripts/build-server.sh
 blood build dots.recorder.main --release -o build/recorder.exe
 ./build/recorder.exe > build/recorded.txt
-for name in match profile; do
+for name in match profile rooms; do
   (
     cd "supabase/functions/$name"
     deno fmt --check . ../_shared
@@ -17,3 +17,9 @@ for name in match profile; do
     deno test --allow-read=.,../_shared,../../../build
   )
 done
+(
+  cd scripts/local
+  deno fmt --check
+  deno lint
+  deno check ./*.ts
+)

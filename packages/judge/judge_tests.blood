@@ -3,7 +3,7 @@ namespace dots.judge
 fn place(seat: u64, at: u64) -> CommandDto { CommandDto { seat, kind: "place", at } }
 
 fn ask_about(sheet: str, players: u64, move commands: Vec<CommandDto>, move next: CommandDto) -> VerdictDto fails { std.json.Bad } {
-    let question = std.json.encode(CaseDto { sheet: sheet.clone(), players, commands, next })
+    let question = std.json.encode(CaseDto { sheet: sheet.clone(), players, commands, next: .Some(next) })
     std.json.decode<VerdictDto>(judge(question))?
 }
 
@@ -26,11 +26,11 @@ test "a refused command says why and leaves the match as it was" {
     assert ask_about("small", 2, [place(0, 5)], place(0, 6))?.reason == "not_your_turn"
     assert ask_about("small", 2, [], place(0, 192))?.reason == "off_the_sheet"
     assert ask_about("small", 2, [], place(3, 1))?.reason == "no_such_seat"
-    assert ask_about("small", 2, [], CommandDto { seat: 1, kind: "timeout" })?.reason == "not_your_turn"
+    assert ask_about("small", 2, [], CommandDto { seat: 1, kind: "timeout", t: 59999 })?.reason == "too_early"
 }
 
 test "running out of time ends a match of two" {
-    let v = ask_about("large", 2, [place(0, 5)], CommandDto { seat: 1, kind: "timeout" })?
+    let v = ask_about("large", 2, [place(0, 5)], CommandDto { seat: 0, kind: "timeout", t: 60000 })?
     assert v.status == "accepted" && v.ending == "last_standing" && v.winners == [0u64]
     assert v.standing == ["playing", "out_of_time"]
 }
@@ -52,8 +52,8 @@ test "a senseless question gets an answer" {
     assert ask_about("small", 1, [], place(0, 1))?.reason == "wrong_players"
     assert ask_about("small", 5, [], place(0, 1))?.reason == "wrong_players"
     assert ask_about("small", 2, [], CommandDto { seat: 0, kind: "fly" })?.reason == "unknown_command"
-    assert ask_about("small", 2, [place(0, 1) for _ in 0..197], place(0, 1))?.reason == "too_many_commands"
-    for text in ["", "{", "[]", "null", "{\"sheet\":\"small\",\"players\":-1,\"commands\":[],\"next\":{}}"] {
+    assert ask_about("small", 2, [place(0, 1) for _ in 0..577], place(0, 1))?.reason == "too_many_commands"
+    for text in ["", "{", "[]", "null", "{\"sheet\":\"small\",\"players\":-1,\"commands\":[]}"] {
         assert decide(text).status == "broken" && decide(text).reason == "unreadable"
     }
 }

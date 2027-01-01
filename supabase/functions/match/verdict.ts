@@ -1,32 +1,49 @@
 // What the judge is asked and what it answers. The shapes follow packages/judge/case.blood.
 import { z } from "zod";
 
-const Command = z.strictObject({
+export const Kind = z.enum([
+  "place",
+  "surrender",
+  "timeout",
+  "offer",
+  "accept",
+  "decline",
+]);
+
+export const Command = z.strictObject({
   seat: z.int().min(0).max(3),
-  kind: z.enum(["place", "surrender", "timeout"]),
-  at: z.int().min(0).max(767).optional(),
+  kind: Kind,
+  at: z.int().min(0).optional(),
+  /** Milliseconds from the start of the match, by the database's clock. */
+  t: z.int().min(0),
 });
+export type Command = z.infer<typeof Command>;
 
-/** Only the shape and the limits. What the rules allow is the judge's business. */
-export const Question = z.strictObject({
-  sheet: z.enum(["small", "medium", "large"]),
-  players: z.int().min(2).max(4),
-  // Every point of the large sheet once, and every player may leave once.
-  commands: z.array(Command).max(772),
-  next: Command,
+export interface Question {
+  sheet: string;
+  players: number;
+  commands: Command[];
+  next?: Command;
+}
+
+/** The match as the judge sees it. */
+const State = z.strictObject({
+  turn: z.int(),
+  turn_ends: z.int(),
+  scores: z.array(z.int()),
+  standing: z.array(z.enum(["playing", "surrendered", "out_of_time"])),
+  offer: z.strictObject({
+    seat: z.int(),
+    until: z.int(),
+    accepted: z.array(z.int()),
+  }).nullable(),
+  ending: z.enum(["", "sheet_full", "agreed", "last_standing", "abandoned"]),
+  winners: z.array(z.int()),
 });
-export type Question = z.infer<typeof Question>;
+export type State = z.infer<typeof State>;
 
-export const Verdict = z.strictObject({
+export const Verdict = State.extend({
   status: z.enum(["accepted", "refused", "broken"]),
   reason: z.string(),
   broken_at: z.int(),
-  turn: z.int(),
-  scores: z.array(z.int()),
-  standing: z.array(
-    z.enum(["absent", "playing", "surrendered", "out_of_time"]),
-  ),
-  ending: z.enum(["", "sheet_full", "agreed", "last_standing"]),
-  winners: z.array(z.int()),
 });
-export type Verdict = z.infer<typeof Verdict>;

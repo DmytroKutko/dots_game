@@ -10,40 +10,38 @@ fn decide(question: str) -> VerdictDto {
     let case = try { std.json.decode<CaseDto>(question)? } catch { std.json.Bad { .. } => return broken("unreadable") }
     let .Some(sheet) = sheet_of(case.sheet) else { return broken("unknown_sheet") }
     if case.players < 2 || case.players > dots.rules.SEATS { return broken("wrong_players") }
-    // Every point once, and every player may leave once.
-    if case.commands.len() > sheet.points() + dots.rules.SEATS { return broken("too_many_commands") }
-    let m = dots.rules.Match.new(sheet, case.players)
+    // Every point once, every player may leave once, and an offer with its answers needs three turns.
+    if case.commands.len() > 3 * sheet.points() { return broken("too_many_commands") }
+    let s = Session.new(sheet, case.players)
     for i in 0..case.commands.len() {
-        if ask(mut m, case.commands[i]) is .Some(reason) {
+        if s.play(case.commands[i]) is .Some(reason) {
             let out = broken(reason)
             out.broken_at = i
             return out
         }
     }
-    match ask(mut m, case.next) {
-        .None => report(m, "accepted", "")
+    let .Some(next) = case.next else { return report(s, "accepted", "") }
+    match s.play(next) {
+        .None => report(s, "accepted", "")
         .Some("unknown_command") => broken("unknown_command")
-        .Some(reason) => report(m, "refused", reason)
+        .Some(reason) => report(s, "refused", reason)
     }
 }
 
-/// Plays one command; `.Some(reason)` when it does not count.
-fn ask(mut m: dots.rules.Match, c: CommandDto) -> Option<str> {
-    let .Some(command) = command_of(c) else { return .Some("unknown_command") }
-    match try { m.apply(c.seat, command)? } {
-        .Ok(_) => .None
-        .Err(r) => .Some(word_of(r))
+fn report(s: Session, status: str, reason: str) -> VerdictDto {
+    let offer: Option<OfferDto> = .None
+    if s.offer is .Some(o) {
+        offer = .Some(OfferDto { seat: o.seat, until: o.until, accepted: [i for i in 0..s.m.players if o.accepted[i]] })
     }
-}
-
-fn report(m: dots.rules.Match, status: str, reason: str) -> VerdictDto {
     VerdictDto {
         status: status.clone()
         reason: reason.clone()
-        turn: m.turn
-        scores: [m.scores[s] for s in 0..m.players]
-        standing: [standing_word(m.standing[s]) for s in 0..m.players]
-        ending: ending_word(m.ending)
-        winners: m.winners()
+        turn: s.m.turn
+        turn_ends: if s.m.ending.is_none() { s.turn_ends() } else { 0 }
+        scores: [s.m.scores[i] for i in 0..s.m.players]
+        standing: [standing_word(s.m.standing[i]) for i in 0..s.m.players]
+        offer
+        ending: ending_word(s.m.ending)
+        winners: s.m.winners()
     }
 }

@@ -3,14 +3,15 @@
 Applies from `feature/04-server-rules`. The contract is section 7 of the [design](../../docs/specs/2027-01-01-dots-game-design.md).
 
 * The server decides. A function checks the caller, runs the Blood module and commits in one row-locked database function.
-* No rules in TypeScript or SQL.
+* No rules in TypeScript or SQL. The clock and the offers to finish are rules too: they live in `packages/judge/session.blood`. SQL only keeps rooms consistent and decides which of two commands came first.
 * Every command has a unique `command_id` and an `expected_version`. Repeating a command is safe.
-* Functions have three layers: transport (Zod, and Hono once a function has several routes), domain, data. No `any`.
-* `./scripts/check-server.sh` builds the judge and tests the function in Deno. `npx supabase@3.8.0 start`, then `./scripts/check-server-local.sh` checks the running server: database tests, the judge and accounts. After a change in Blood build the module again with `./scripts/build-server.sh`.
+* Functions have three layers: transport (Zod; one address per function, the body says the `action`), domain, data. No `any`.
+* `./scripts/check-server.sh` builds the judge and tests the function in Deno. `npx supabase@3.8.0 start`, then `./scripts/check-server-local.sh` checks the running server: database tests, accounts, rooms and whole matches. After a change in Blood build the module again with `./scripts/build-server.sh`.
 * The local ports start with 55, so another local project can run beside this one.
 * Package versions are exact in `deno.json`, and `deno.lock` is committed.
 * Row-level security on every table. Clients read only their own matches and never write directly.
-* Realtime channels are private. Clients may send presence only.
+* Realtime channels are private. Clients may send presence only. Messages are sent with `realtime.send` in the same transaction that writes the change.
+* SQL refuses with `private.refuse('reason')`; the function turns it into an answer with that reason. Any other database error is ours and becomes a 500.
 * Accounts are anonymous and hold only a name. Anonymous players have the `authenticated` role, so a policy must always name the owner.
 * Supabase opens new tables and functions to everybody. A migration first revokes everything, then grants what is needed.
 * The player comes from the sign-in (`ctx.userClaims.id`), never from the request.
