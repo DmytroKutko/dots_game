@@ -47,17 +47,6 @@ test "a cancelled offer and a taken point place nothing" {
     assert s.offered.is_none()
 }
 
-test "a finish button that has just replaced cancel does not listen yet" {
-    let s = phone(390.0, 844.0)
-    tap(mut s, 5, 6)
-    s.hear(.Cancel)
-    s.hear(.Finish)
-    assert s.sure == 0.0
-    wait(mut s, BAR_REST + 0.1)
-    s.hear(.Finish)
-    assert s.sure > 0.0
-}
-
 test "the point between two fingers stays under them" {
     let s = phone(390.0, 844.0)
     s.frame(0.016)

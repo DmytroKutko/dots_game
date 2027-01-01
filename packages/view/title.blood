@@ -1,0 +1,83 @@
+/// The name of the game on the menu, alive: letters jump in one after another, lift under the pointer, and
+/// now and then an ink dot hops across them.
+namespace dots.view.kit
+
+/// Seconds between two visits of the dot, its first arrival, and one hop.
+const HOP_EVERY: f32 = 9.0
+const HOP_FIRST: f32 = 1.5
+const HOP: f32 = 0.3
+const LIFT: motion.Token = motion.Token { enter: motion.Spring { duration: 0.3, bounce: 0.3 }, exit: motion.Spring { duration: 0.5, bounce: 0.4 } }
+
+/// Where the title stands in the window and where the pointer is; `since`: seconds the screen is open.
+@derive(Copy) pub struct Stage { pub x: f32, pub y: f32, pub mx: f32, pub my: f32, pub since: f32, pub calm: bool }
+
+pub fn title(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, s: str, size: f32, h: f32, at: dots.view.kit.Stage) {
+    let f = font(size, BOLD)
+    let beat = if at.since > HOP_FIRST { (at.since - HOP_FIRST) % HOP_EVERY } else { -1.0 }
+    let mid: [f32; 16] = [0.0; 16]
+    v.stack("title", ui.Box { h: .Fixed { pt: h } }) { mut v =>
+        let from: u64 = 0
+        let i: u64 = 0
+        while from < s.len() && i < 16 {
+            let to = from + 1
+            while s.floor_char_boundary(to) != to { to += 1 }
+            let x = measure(s[0..from], f) - 0.022 * size * i.to_f32()
+            let w = measure(s[from..to], f)
+            let t = if at.calm { 1.0 } else { clamp01((at.since - 0.055 * i.to_f32()) / 0.5) }
+            let dy = 0.6 * size * (1.0 - dots.view.motion.ease_back(t))
+            mid[i] = x + w * 0.5
+            if !at.calm {
+                let dx = (at.mx - at.x - x - w * 0.5) / (size * 0.6)
+                let oy = (at.my - at.y - h * 0.5) / (size * 0.75)
+                let lift = v.spring("lift$i", std.f32.exp(0.0 - dx * dx - oy * oy), LIFT)
+                dy = dy - 0.13 * size * lift + 0.11 * size * dip(beat - HOP * (i.to_f32() + 1.0))
+            }
+            v.stack_ix(i, ui.Box { w: .Fixed { pt: x + w + 2.0 }, h: .Fixed { pt: h }, pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.decorative()
+                v.text_box("l", s[from..to], .Fixed { pt: w + 2.0 }, .Fixed { pt: h }, v.style(ui.Style { font: f, color: .Some(p.ink), text_trim: .Cap, opacity: clamp01(t * 2.5) }))
+                if dy != 0.0 { let _ = v.slide_text(0.0, dy, 0.0) }
+            }
+            from = to
+            i += 1
+        }
+        if !at.calm && beat >= 0.0 && i > 0 {
+            let visit = (at.since - HOP_FIRST) / HOP_EVERY
+            let ink = pen(visit.to_u64() % 4)
+            v.canvas("hop", ui.Size.new(1.0, h)) { mut c, _ => hopper(mut c, mid, i, beat, size, h, ink, visit) }
+            v.decorative()
+        }
+    }
+    v.describe_label(s)
+}
+
+/// A letter gives way under the dot and springs back; `t` seconds after the landing.
+fn dip(t: f32) -> f32 { if t <= 0.0 || t > 1.5 { 0.0 } else { std.f32.exp(-7.0 * t) * std.f32.sin(21.0 * t) } }
+
+/// The dot falls on the first of `n` letters, hops over all of them and bursts above the last one.
+fn hopper(mut c: ui.canvas.Ctx, mid: [f32; 16], n: u64, beat: f32, size: f32, h: f32, ink: ui.Color, seed: f32) {
+    let step = std.f32.floor(beat / HOP)
+    let k = step.to_u64()
+    let t = beat / HOP - step
+    let r = 0.085 * size
+    // Tops of the letters: the first is a capital.
+    let cap = h * 0.5 - 0.36 * size - r
+    let low = h * 0.5 - 0.2 * size - r
+    if k > n { burst(mut c, mid[n - 1], low - 0.62 * size, (beat - HOP * (n + 1).to_f32()) / 0.45, size, ink); return }
+    let y0 = if k == 0 { cap - 0.7 * size } else if k == 1 { cap } else { low }
+    let y1 = if k == 0 { cap } else if k == n { low - 0.62 * size } else { low }
+    let x0 = if k == 0 { mid[0] } else { mid[k - 1] }
+    let x1 = if k == n { mid[n - 1] } else { mid[k] }
+    let grow = if k == 0 { dots.view.motion.ease_out(t * 2.0) } else { 1.0 }
+    let y = if k == 0 { lerp(y0, y1, t * t) } else if k == n { lerp(y0, y1, 1.0 - (1.0 - t) * (1.0 - t)) } else { lerp(y0, y1, t) - 1.2 * size * t * (1.0 - t) }
+    blob(mut c, lerp(x0, x1, t), y, 2.2 * r * grow, ink, seed + beat * 3.0)
+}
+
+fn burst(mut c: ui.canvas.Ctx, x: f32, y: f32, t: f32, size: f32, ink: ui.Color) {
+    if t < 0.0 || t >= 1.0 { return }
+    let e = dots.view.motion.ease_out(t)
+    for i in 0..7u64 {
+        let ang = i.to_f32() * 0.8976 + 0.4
+        let far = size * (0.08 + (0.16 + 0.05 * (i % 3).to_f32()) * e)
+        dot(mut c, x + std.f32.cos(ang) * far, y + std.f32.sin(ang) * far + 0.12 * size * t * t, size * 0.035 * (1.0 - t), ink)
+    }
+}

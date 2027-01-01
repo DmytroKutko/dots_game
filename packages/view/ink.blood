@@ -48,7 +48,21 @@ pub struct Net { on: bool = false, n: u64 = 0, x: [f32; 5] = [0.0; 5], y: [f32; 
 /// One piece of the celebration; its whole flight is a function of the time since `delay`.
 @derive(Copy) pub struct Piece { x: f32 = 0.0, delay: f32 = 0.0, fall: f32 = 1.0, stop: f32 = 0.0, sway: f32 = 0.0, turn: f32 = 0.0, r: f32 = 0.0, sides: u64 = 0, hollow: bool = false, ink: ui.Color = ui.Color.clear() }
 
+/// Ink that covers the window, lets the screens change under it and clears away. `cover`: when everything is
+/// covered; `fade`: a plain fade instead of dots.
+@derive(Copy) pub struct Wipe { x: f32 = 0.0, y: f32 = 0.0, t: f32 = 1.0, cover: f32 = 0.3, end: f32 = 0.6, fade: bool = false, ink: ui.Color = ui.Color.clear() }
+
+const COVER: f32 = 0.3
+const WIPE_END: f32 = 0.6
+const FADE: f32 = 0.12
+/// How long the wave takes to reach the far corner, and one dot to grow.
+const WAVE: f32 = 0.17
+const GROW: f32 = 0.13
+
 pub struct Ink {
+    priv wipe: dots.view.ink.Wipe = Wipe {}
+    /// The window is covered since this frame: now the screens may change.
+    pub covered: bool = false
     priv calm: bool
     priv rng: u64
     priv pen: ui.Color
@@ -108,6 +122,16 @@ fn rnd(mut f: dots.view.ink.Ink, lo: f32, hi: f32) -> f32 {
 pub fn Ink.tick(mut f: dots.view.ink.Ink, dt: f32, x: f32, y: f32, pen: ui.Color, calm: bool) {
     let d = if dt > 0.0 { std.num.min<f32>(dt, 0.1) } else { 0.0 }
     f.calm = calm
+    f.covered = false
+    if f.wipe.t < f.wipe.end {
+        let was = f.wipe.t
+        f.wipe.t = was + d
+        if was < f.wipe.cover && f.wipe.t >= f.wipe.cover {
+            // Stops at the covered moment however long the frame was, so the change is never seen.
+            f.wipe.t = f.wipe.cover
+            f.covered = true
+        }
+    }
     if calm {
         f.seen = false
         f.len = 0
@@ -291,6 +315,11 @@ pub fn Ink.splash(mut f: dots.view.ink.Ink, x: f32, y: f32, pen: ui.Color) {
     }
 }
 
+/// Starts covering the window from a point. Calm: a short fade through `paper`.
+pub fn Ink.cover(mut f: dots.view.ink.Ink, x: f32, y: f32, pen: ui.Color, paper: ui.Color) {
+    f.wipe = if f.calm { Wipe { x, y, t: 0.0, cover: FADE, end: FADE * 2.5, fade: true, ink: paper } } else { Wipe { x, y, t: 0.0, cover: COVER, end: WIPE_END, ink: pen } }
+}
+
 /// Last start plus the longest fall plus the pop.
 const RAIN_START: f32 = 1.9
 
@@ -343,6 +372,7 @@ pub fn draw(mut v: ui.View<dots.view.Msg>, f: dots.view.ink.Ink, w: f32, h: f32)
     let size = ui.Size { w, h }
     let paper = ui.Color.srgb(254u8, 254u8, 251u8, 1.0)
     v.stack("fx", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style }) { mut v =>
+        if f.wipe.t < f.wipe.end { draw_wipe(mut v, f.wipe, w, h) }
         if f.rain_t < RAIN_END {
             for k in 0..RAIN / RAIN_CHUNK {
                 v.canvas("rain${k}", size) { mut c, _ =>
@@ -364,6 +394,33 @@ pub fn draw(mut v: ui.View<dots.view.Msg>, f: dots.view.ink.Ink, w: f32, h: f32)
                     let r = 14.0 * f.rest + 1.2 * std.f32.sin(f.angle * 2.0)
                     edged(mut c, f.hx + std.f32.cos(f.angle) * r, f.hy + std.f32.sin(f.angle) * r, (2.5 + 0.5 * std.f32.sin(f.angle * 3.0)) * f.rest, f.pen, paper)
                 }
+            }
+        }
+    }
+}
+
+/// A lattice of dots growing in a wave. Cells grow with the window, so there are never more than a thousand.
+fn draw_wipe(mut v: ui.View<dots.view.Msg>, g: dots.view.ink.Wipe, w: f32, h: f32) {
+    if g.fade {
+        let k = if g.t < g.cover { g.t / g.cover } else { 1.0 - (g.t - g.cover) / (g.end - g.cover) }
+        v.rect("veil", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(g.ink.with_alpha(dots.view.motion.ease_in_out(k))) }) })
+        return
+    }
+    let cell = std.num.max<f32>(40.0, std.f32.sqrt(w * h / 900.0))
+    let cols = (w / cell).to_u64() + 2
+    let rows = (h / cell).to_u64() + 2
+    let fx = std.num.max<f32>(g.x, w - g.x)
+    let fy = std.num.max<f32>(g.y, h - g.y)
+    let far = std.f32.sqrt(fx * fx + fy * fy) + cell
+    let total = cols * rows
+    for k in 0..(total + 255) / 256 {
+        v.canvas("wipe${k}", ui.Size { w, h }) { mut c, _ =>
+            for i in k * 256..std.num.min<u64>((k + 1) * 256, total) {
+                let (x, y) = ((i % cols).to_f32() * cell, (i / cols).to_f32() * cell)
+                let (dx, dy) = (x - g.x, y - g.y)
+                let wait = std.f32.sqrt(dx * dx + dy * dy) / far * WAVE
+                let r = if g.t < g.cover { dots.view.motion.ease_in_out((g.t - wait) / GROW) } else { 1.0 - dots.view.motion.ease_in_out((g.t - g.cover - wait) / GROW) }
+                blot(mut c, x, y, cell * 0.76 * r, g.ink)
             }
         }
     }

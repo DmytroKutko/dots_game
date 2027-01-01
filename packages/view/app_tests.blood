@@ -1,0 +1,163 @@
+namespace dots.view
+
+fn app() -> dots.view.App {
+    let a = App.new(1)
+    a.screen.w = 1280.0
+    a.screen.h = 800.0
+    a.screen.mx = -1.0
+    a.screen.my = -1.0
+    a
+}
+
+fn pass(mut a: dots.view.App, seconds: f32) { for _ in 0..(seconds * 60.0).to_u64() { a.frame(1.0 / 60.0) } }
+
+/// Lets one screen change into another.
+fn settle(mut a: dots.view.App) { pass(mut a, 1.0) }
+
+fn put(mut a: dots.view.App, x: u64, y: u64) {
+    let (w, h) = (1000.0f32, 700.0f32)
+    let c = a.screen.sheet.cam(a.screen.play.game, w, h)
+    let (px, py) = (c.ox + x.to_f32() * c.s, c.oy + y.to_f32() * c.s)
+    a.hear(.SheetDown { x: px, y: py, w, h })
+    a.hear(.SheetUp { x: px, y: py, w, h })
+    a.frame(0.016)
+}
+
+test "the ink covers a screen before the next one opens" {
+    let a = app()
+    a.hear(.Go(.Local))
+    assert a.page == .Menu && a.has_back()
+    settle(mut a)
+    assert a.page == .Local
+    a.hear(.Back)
+    settle(mut a)
+    assert a.page == .Menu && !a.has_back()
+}
+
+test "players on one device get the chosen sheet and names" {
+    let a = app()
+    a.hear(.Go(.Local))
+    settle(mut a)
+    a.hear(.PickSheet(0))
+    a.hear(.PickCount(3))
+    a.hear(.PlayerNamed { seat: 1, text: "Оля" })
+    a.hear(.StartLocal)
+    settle(mut a)
+    assert a.page == .Match && a.screen.play.game.players == 3
+    assert a.screen.play.names == ["Гравець 1", "Оля", "Гравець 3"]
+    assert a.screen.play.game.position.sheet == dots.rules.Sheet.small()
+    put(mut a, 3, 3)
+    assert a.screen.play.game.moves == [3 * 16 + 3]
+}
+
+test "a bot answers a dot" {
+    let a = app()
+    a.hear(.Go(.Bots))
+    settle(mut a)
+    a.hear(.PickLevel { bot: 0, level: 0 })
+    a.hear(.StartBots)
+    settle(mut a)
+    assert a.page == .Match && a.screen.play.people() == 1
+    for _ in 0..20 { if !a.screen.play.is_mine() { pass(mut a, 0.5) } }
+    let before = a.screen.play.game.moves.len()
+    put(mut a, 11, 7)
+    assert a.screen.play.game.moves.len() == before + 1
+    for _ in 0..20 { if !a.screen.play.is_mine() { pass(mut a, 0.5) } }
+    assert a.screen.play.game.moves.len() == before + 2
+}
+
+test "surrender leads to the result and a rematch starts clean" {
+    let a = app()
+    a.hear(.Go(.Local))
+    settle(mut a)
+    a.hear(.StartLocal)
+    settle(mut a)
+    put(mut a, 3, 3)
+    a.hear(.Back)
+    settle(mut a)
+    assert a.page == .Leave
+    a.hear(.GiveUp)
+    settle(mut a)
+    assert a.page == .Result && a.screen.is_over()
+    a.hear(.Rematch)
+    settle(mut a)
+    assert a.page == .Match && a.screen.play.game.moves.len() == 0 && !a.screen.is_over()
+}
+
+test "rules opened from a match lead back to it" {
+    let a = app()
+    a.hear(.Go(.Local))
+    settle(mut a)
+    a.hear(.StartLocal)
+    settle(mut a)
+    put(mut a, 3, 3)
+    a.hear(.Go(.Rules))
+    settle(mut a)
+    assert a.save().len() > 0
+    a.hear(.Back)
+    settle(mut a)
+    assert a.page == .Match && a.screen.play.game.moves.len() == 1
+}
+
+test "a saved match continues" {
+    let a = app()
+    a.hear(.Go(.Local))
+    settle(mut a)
+    a.hear(.StartLocal)
+    settle(mut a)
+    put(mut a, 3, 3)
+    let data = a.save()
+    let b = app()
+    assert b.restore(data.view_of()) && b.page == .Match
+    assert b.screen.play.game.moves == a.screen.play.game.moves
+}
+
+test "playing online asks for a name first" {
+    let a = app()
+    a.hear(.Quick)
+    settle(mut a)
+    assert a.page == .Nickname && a.requests.len() > 0
+    a.hear(.Back)
+    settle(mut a)
+    assert a.page == .Menu
+}
+
+test "room codes forgive small letters and spaces" {
+    assert tidy_code("ab c-12 3xyz") == "ABC123"
+}
+
+test "only a player who surrendered reads that they did" {
+    let seats: [dots.match.Seat; 4] = [.Human, .Away, .Away, .Away]
+    let play = dots.match.State.seated(dots.match.Table { sheet: dots.rules.Sheet.small(), names: ["А", "Б", "В"], seats }, 1)
+    dots.match.reduce(mut play, .Placed(5))
+    dots.match.reduce(mut play, .RanOut)
+    dots.match.reduce(mut play, .Finished)
+    assert reason(play) == "Завершено за згодою гравців"
+}
+
+test "online only the player on turn has a clock" {
+    let seats: [dots.match.Seat; 4] = [.Human, .Away, .Away, .Away]
+    let a = app()
+    a.screen.open(dots.match.State.seated(dots.match.Table { sheet: dots.rules.Sheet.small(), names: ["А", "Б", "В"], seats }, 1))
+    a.screen.left = 42.0
+    assert time_left(a.screen, 0) == "0:42"
+    assert time_left(a.screen, 1).is_empty()
+}
+
+test "matches without a server have no clock" {
+    let a = app()
+    a.hear(.Go(.Local))
+    settle(mut a)
+    a.hear(.StartLocal)
+    settle(mut a)
+    assert time_left(a.screen, a.screen.play.game.turn).is_empty()
+}
+
+test "a room that has just become a match is not called closed" {
+    let a = app()
+    a.page = .Room
+    pass(mut a, 2.0)
+    assert a.page == .Room
+    pass(mut a, 3.0)
+    assert a.page == .Friends
+}

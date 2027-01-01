@@ -1,0 +1,77 @@
+/// Everything the player can do, on every screen.
+namespace dots.view
+
+@derive(Copy, Eq, Show) pub enum Page {
+    Menu
+    /// Before a match against bots, and before one on this device.
+    Bots
+    Local
+    Match
+    /// Offer to finish, surrender, and the answer to somebody's offer.
+    Leave
+    Result
+    Rules
+    Settings
+    /// Choosing the name that other players see.
+    Nickname
+    Search
+    Friends
+    Room
+}
+
+@derive(Eq) pub enum Msg {
+    // The sheet. `w`, `h` is its size.
+    SheetMove { x: f32, y: f32, w: f32, h: f32 }
+    SheetDown { x: f32, y: f32, w: f32, h: f32 }
+    SheetUp { x: f32, y: f32, w: f32, h: f32 }
+    SheetWheel { x: f32, y: f32, dy: f32, w: f32, h: f32 }
+    SheetLeave
+    ZoomIn
+    ZoomOut
+    ZoomFit
+    Nudge { dx: i64, dy: i64 }
+    PlaceTarget
+    /// Two fingers touched the window; `x`, `y` is the point between them.
+    PinchBegan { x: f32, y: f32 }
+    PinchMoved { x: f32, y: f32, ratio: f32 }
+    /// Puts the tentative dot of a touch for good, or takes it away.
+    Confirm
+    Cancel
+    /// Pressed anywhere in the window.
+    Splash { x: f32, y: f32 }
+
+    Go(dots.view.Page)
+    /// Escape, the system's Back, and the button in the corner.
+    Back
+    // Before a match.
+    PickSheet(u64)
+    PickCount(u64)
+    PickBots(u64)
+    PickLevel { bot: u64, level: u64 }
+    PlayerNamed { seat: u64, text: str }
+    StartBots
+    StartLocal
+    // The end of a match.
+    OfferFinish
+    Reply(bool)
+    GiveUp
+    Rematch
+    // Online.
+    Quick
+    StopSearch
+    Nick(str)
+    KeepNick
+    Code(str)
+    EnterRoom
+    Accept(str)
+    Decline(str)
+    CreateRoom
+    Seek(str)
+    InviteSought
+    Invite(str)
+    RoomSheet(u64)
+    StartRoom
+    // Settings.
+    PickTheme(u64)
+    PickEffects(u64)
+}
