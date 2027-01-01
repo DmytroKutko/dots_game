@@ -1,0 +1,62 @@
+/// A match on this device: players pass the turn around. Keeps who sits where and which pen they have;
+/// what a dot does is decided by `dots.rules`.
+namespace dots.match
+
+pub struct State {
+    pub game: dots.rules.Match
+    pub names: Vec<str>
+    /// Pen of every seat: 0 blue, 1 red, 2 green, 3 purple.
+    pub pens: [u64; 4]
+}
+
+pub enum Event {
+    /// `seed`: any number, it only shuffles the pens.
+    Started { sheet: dots.rules.Sheet, names: Vec<str>, seed: u64 }
+    /// The same players on a clean sheet of the same size, with the pens shuffled again.
+    Repeated { seed: u64 }
+    Placed(u64)
+    /// Everybody at this device agreed to stop here.
+    Finished
+}
+
+pub fn State.new(sheet: dots.rules.Sheet, move names: Vec<str>, seed: u64) -> dots.match.State
+    requires sheet.w >= 3 && sheet.h >= 3 && names.len() >= 2 && names.len() <= 4 {
+    State { game: dots.rules.Match.new(sheet, names.len()), names, pens: shuffled(seed) }
+}
+
+/// The only place where the match changes. Nothing here needs the outside world yet, so there are no
+/// effects to return.
+pub fn reduce(mut s: dots.match.State, move event: dots.match.Event) {
+    match move event {
+        .Started { sheet, names, seed } => {
+            if names.len() < 2 || names.len() > 4 || sheet.w < 3 || sheet.h < 3 { return }
+            s = State.new(sheet, move names, seed)
+        }
+        .Repeated { seed } => {
+            s.game = dots.rules.Match.new(s.game.position.sheet, s.game.players)
+            s.pens = shuffled(seed)
+        }
+        .Placed(at) => {
+            let seat = s.game.turn
+            if s.may_place(at) { let _ = s.game.apply(seat, .Place(at)) ?? dots.rules.Outcome { territories: [], over: false } }
+        }
+        .Finished => s.game.agree()
+    }
+}
+
+/// Whether the player to move may put a dot at `at`.
+pub fn State.may_place(s: dots.match.State, at: u64) -> bool { s.game.ending.is_none() && s.game.position.is_free(at) }
+
+@overflow(wrap)
+fn shuffled(seed: u64) -> [u64; 4] {
+    let pens: [u64; 4] = [0, 1, 2, 3]
+    let x = seed
+    for i in 0..3u64 {
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9 + 0x9E3779B97F4A7C15
+        let j = i + (x >> 33) % (4 - i)
+        let p = pens[i]
+        pens[i] = pens[j]
+        pens[j] = p
+    }
+    pens
+}

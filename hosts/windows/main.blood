@@ -1,0 +1,134 @@
+/// The game in a Windows window: opens it, passes input on and keeps time.
+///
+/// `--headless-render FILE --frames N` is understood by the UI library and draws into a picture instead;
+/// together with `--scene NAME` it shows a prepared match, the same on every run.
+namespace dots.windows
+
+/// Small parts of Windows that `ui` links but does not wrap.
+extern service Desktop {
+    /// First word: bit 0 is set when applications should use the light theme.
+    fn appearance(mut words: [u32]) -> u32 = "blood_win_system_appearance"
+    fn hwnd_of(host: u64) -> u64 = "blood_win_hwnd_for_host"
+    fn is_iconic(hwnd: u64) -> i32 = "IsIconic"
+}
+
+const WIDTH: f32 = 1280.0
+const HEIGHT: f32 = 800.0
+const MIN_W: f32 = 760.0
+const MIN_H: f32 = 560.0
+
+pub fn main() -> u8 { provide { ui.WindowHost, std.sys.Host, Desktop } { run() } }
+
+fn on(mut s: dots.view.Screen, move msg: dots.view.Msg, move cmds: ui.Cmds<dots.view.Msg>) -> ui.Cmds<dots.view.Msg> {
+    s.hear(msg)
+    move cmds
+}
+
+fn run() -> u8 needs { ui.WindowHost, Desktop, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Fs } {
+    let args = std.os.args()
+    let scene = after(args, "--scene")
+    let scripted = scene.is_some()
+    let seed = if scripted { 5 } else { std.perf.now_ns() }
+    let found: Option<dots.match.State> = if scene is .Some(name) { staged(name) } else { .Some(dots.match.State.new(dots.rules.Sheet.medium(), ["Гравець 1", "Гравець 2"], seed)) }
+    let .Some(play) = move found else {
+        std.sys.Stdio.eprintln("unknown scene; known: start, two, four, full")
+        return 2
+    }
+    let s = dots.view.Screen.new(move play, seed)
+    s.w = WIDTH
+    s.h = HEIGHT
+    s.dark = if scripted { has(args, "--dark") } else { system_dark() }
+    s.calm = has(args, "--calm")
+
+    let window = ui.Window.open(s.w, s.h, "Крапки", theme(s.dark), ui.SurfaceMode.Standard {})
+    if !window.is_open() { return 2 }
+    let _ = window.set_min_size(MIN_W, MIN_H)
+    load_fonts(mut window)
+    let w = ui.Scene.open<dots.view.Msg>(1024, s.w, s.h)
+    let quiet = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
+    let events: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, quiet)
+    let clock = std.time.Timer.start()
+    let last: u64 = 0
+    let frames: u64 = 0
+    let work: u64 = 0
+    let looked: f32 = 0.0
+    let focused = true
+    let dark = s.dark
+    let open = true
+    while open {
+        for i in 0..32u64 { events[i] = quiet }
+        let hidden = Desktop.is_iconic(Desktop.hwnd_of(window.host_handle())) != 0
+        // Events wake the wait; in front, presenting keeps the pace of the display.
+        let wait: u64 = if hidden { 250 } else if focused { 1 } else { 33 }
+        open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 32u64)
+            window.poll_inputs_with(wait, mut into, mut w, mut s, ui.OutlineText {}, dots.view.draw, on)
+        }
+        let began = clock.elapsed_ns()
+        let dt = if scripted { 0.016667 } else { std.num.min<f32>((began - last).to_f32() / 1000000000.0, 0.05) }
+        last = began
+        if !open || hidden { continue }
+
+        frames += 1
+        if scripted { w.input_with(mut s, .Tick { now_ns: 1_000_000_000_000u64 + frames * 16_666_667 }, dots.view.draw, on) }
+        for i in 0..32u64 {
+            let e = events[i]
+            if e.kind == ui.engine.EV_FOCUS { focused = true }
+            if e.kind == ui.engine.EV_BLUR { focused = false }
+            if e.kind == ui.engine.EV_DOWN { s.hear(.Splash { x: w.eph.pointer_x, y: w.eph.pointer_y }) }
+        }
+        s.w = w.slab.v.vw
+        s.h = w.slab.v.vh
+        if !scripted {
+            s.mx = w.eph.pointer_x
+            s.my = w.eph.pointer_y
+            if s.now - looked > 1.0 {
+                looked = s.now
+                s.dark = system_dark()
+            }
+        }
+        if s.dark != dark {
+            dark = s.dark
+            let _ = window.set_theme(theme(dark))
+        }
+        s.frame(dt)
+        w.prefer(if s.calm { .Reduced } else { .Full })
+        s.touch.follow(w)
+        w.invalidate()
+        let kind = w.step_host_with(s, mut window, dots.view.draw)
+        work += clock.elapsed_ns() - began
+        let _ = window.present(mut w, kind, focused)
+    }
+    if scripted { std.sys.Stdio.eprintln("frames=$frames us_per_frame=${work / 1000 / std.num.max<u64>(frames, 1)}") }
+    window.close()
+    0
+}
+
+fn theme(dark: bool) -> ui.tokens.Theme { if dark { .Dark } else { .Light } }
+
+fn system_dark() -> bool needs { Desktop } {
+    let words: [u32; 10] = [0u32; 10]
+    Desktop.appearance(mut words) > 0u32 && words[0] & 1u32 == 0u32
+}
+
+/// Registers the three weights. Without the file the system font takes their place.
+fn load_fonts(mut window: ui.Window) needs { ui.WindowHost, std.sys.Process, std.sys.Fs } {
+    let os = std.path.host_flavor()
+    let here = try { std.path.parent_in(os, std.sys.Process.self_path()?)? } catch { std.NotFound | std.sys.IoError => "." }
+    let path = std.path.join_in(os, std.path.join_in(os, here, "fonts"), "Geologica.ttf")
+    let found = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError => false }
+    if !found { path = "assets/fonts/Geologica.ttf" }
+    for (face, weight) in [(dots.view.kit.REG, 0u8), (dots.view.kit.SEMI, 2u8), (dots.view.kit.BOLD, 3u8)] {
+        if !window.font(face, path, weight) { let _ = window.font(face, "Segoe UI", weight) }
+    }
+}
+
+fn after(args: Vec<str>, flag: str) -> Option<str> {
+    for i in 0..args.len() { if args[i] == flag && i + 1 < args.len() { return .Some(args[i + 1].clone()) } }
+    .None
+}
+
+fn has(args: Vec<str>, flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}

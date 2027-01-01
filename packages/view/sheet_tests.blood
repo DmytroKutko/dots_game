@@ -1,0 +1,275 @@
+/// Hit testing, camera limits, click versus pan, and the precomputed territory geometry.
+namespace dots.view.sheet
+
+const W: f32 = 1400.0
+const H: f32 = 732.0
+
+fn fresh() -> (dots.view.sheet.Sheet, dots.rules.Match) {
+    let g = dots.rules.Match.new(dots.rules.Sheet.medium(), 2)
+    let b = Sheet.new()
+    b.reset(g)
+    (move b, move g)
+}
+
+fn run(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, frames: u64) { for _ in 0..frames { b.tick(g, 0.016667) } }
+fn close_to(a: f32, b: f32, eps: f32) -> bool { (a - b).abs() <= eps }
+/// Where an intersection is on screen.
+fn spot(b: dots.view.sheet.Sheet, g: dots.rules.Match, x: f32, y: f32) -> (f32, f32) {
+    let c = b.cam(g, W, H)
+    (c.ox + x * c.s, c.oy + y * c.s)
+}
+
+/// Plays the listed points for seat 0 and far corners for seat 1.
+fn play(mut b: dots.view.sheet.Sheet, mut g: dots.rules.Match, moves: [(u64, u64)]) fails { dots.rules.Refusal } {
+    for m in moves {
+        let seat = g.turn
+        let _ = g.apply(seat, .Place(m.1 * g.position.sheet.w + m.0))?
+        b.on_placed(g)
+    }
+}
+
+fn area(b: dots.view.sheet.Sheet, zone: u64) -> f32 {
+    let sum: f32 = 0.0
+    for s in b.strips { if s.zone == zone { sum += (s.r0 - s.l0 + s.r1 - s.l1) * 0.5 } }
+    sum
+}
+
+test "every intersection is hit at any zoom" {
+    let (b, g) = fresh()
+    for zoom in [1.0f32, 2.5f32, 4.0f32] {
+        b.zoom = zoom
+        let hits: u64 = 0
+        for i in 0..g.position.sheet.w * g.position.sheet.h {
+            let (x, y) = spot(b, g, (i % g.position.sheet.w).to_f32() + 0.4, (i / g.position.sheet.w).to_f32() - 0.4)
+            if x < 0.0 || y < 0.0 || x > W || y > H { continue }
+            hits += 1
+            assert b.hit(g, x, y, W, H) == .Some(i)
+        }
+        assert hits > 10
+    }
+}
+
+test "outside the sheet and outside the box is nothing" {
+    let (b, g) = fresh()
+    let (x, y) = spot(b, g, -0.55, 3.0)
+    assert b.hit(g, x, y, W, H) == .None
+    assert b.hit(g, 5.0, 5.0, W, H) == .None
+    b.zoom = 3.0
+    assert b.hit(g, -1.0, 300.0, W, H) == .None
+    assert b.hit(g, 300.0, H + 1.0, W, H) == .None
+}
+
+test "zoom stays between 100 and 400 percent and settles exactly" {
+    let (b, g) = fresh()
+    for _ in 0..30u64 { b.wheel(g, 200.0, 200.0, -120.0, W, H) }
+    run(mut b, g, 120)
+    assert b.zoom == 4.0
+    for _ in 0..40u64 { b.wheel(g, 900.0, 500.0, 120.0, W, H) }
+    run(mut b, g, 120)
+    assert b.zoom == 1.0
+    assert close_to(b.cx, 11.5, 0.001) && close_to(b.cy, 7.5, 0.001)
+}
+
+test "wheel zoom keeps the point under the cursor" {
+    let (b, g) = fresh()
+    let (x, y) = spot(b, g, 12.0, 8.0)
+    b.wheel(g, x, y, -150.0, W, H)
+    b.wheel(g, x, y, -150.0, W, H)
+    for _ in 0..60u64 {
+        b.tick(g, 0.016667)
+        // Until the sheet is wider than the box it stays centred, whatever the cursor.
+        if 24.2 * b.cam(g, W, H).s < W { continue }
+        let (nx, ny) = spot(b, g, 12.0, 8.0)
+        assert close_to(nx, x, 0.6) && close_to(ny, y, 0.6)
+    }
+    assert b.zoom > 2.0
+}
+
+test "zoom buttons work before any pointer event, fit returns" {
+    let (b, g) = fresh()
+    b.zoom_by(1.5)
+    run(mut b, g, 90)
+    assert close_to(b.zoom, 1.5, 0.001)
+    b.zoom_fit()
+    run(mut b, g, 90)
+    assert b.zoom == 1.0
+}
+
+test "a press and release on a free intersection is a click" {
+    let (b, g) = fresh()
+    let (x, y) = spot(b, g, 5.0, 6.0)
+    b.press(g, x + 3.0, y, W, H)
+    b.pointer(g, x + 5.0, y + 2.0, W, H)
+    assert b.release(g, x + 5.0, y + 2.0, W, H) == .Some(6 * 24 + 5)
+    assert b.deny_at == .None
+    assert b.release(g, x, y, W, H) == .None
+}
+
+test "at 100 percent sliding to another intersection is not a click" {
+    let (b, g) = fresh()
+    let (x, y) = spot(b, g, 5.0, 6.0)
+    let (x2, y2) = spot(b, g, 7.0, 6.0)
+    b.press(g, x, y, W, H)
+    b.pointer(g, x2, y2, W, H)
+    assert close_to(b.cx, 11.5, 0.001)
+    assert b.release(g, x2, y2, W, H) == .None
+}
+
+test "dragging a zoomed sheet pans, glides on and is no click" {
+    let (b, g) = fresh()
+    b.wheel(g, 700.0, 366.0, -150.0, W, H)
+    b.wheel(g, 700.0, 366.0, -150.0, W, H)
+    run(mut b, g, 90)
+    let before = b.cx
+    b.press(g, 700.0, 366.0, W, H)
+    for i in 1..11u64 {
+        b.pointer(g, 700.0 - 12.0 * i.to_f32(), 366.0, W, H)
+        b.tick(g, 0.016667)
+    }
+    let s = b.cam(g, W, H).s
+    // The sheet follows the hand exactly.
+    assert close_to(b.cx - before, 120.0 / s, 0.01)
+    let released = b.cx
+    assert b.release(g, 580.0, 366.0, W, H) == .None
+    run(mut b, g, 120)
+    assert b.cx > released + 0.5
+    let rest = b.cx
+    run(mut b, g, 60)
+    assert close_to(b.cx, rest, 0.02)
+}
+
+test "panning far past the edge comes back to the limit" {
+    let (b, g) = fresh()
+    b.zoom_by(2.0)
+    b.pointer(g, 1.0, 1.0, W, H)
+    run(mut b, g, 120)
+    for side in [1.0f32, -1.0f32] {
+        for _ in 0..6u64 {
+            b.press(g, 700.0, 366.0, W, H)
+            for i in 1..8u64 {
+                b.pointer(g, 700.0 + side * 95.0 * i.to_f32(), 366.0 + side * 50.0 * i.to_f32(), W, H)
+                b.tick(g, 0.016667)
+            }
+            let _ = b.release(g, 700.0 + side * 665.0, 366.0 + side * 350.0, W, H)
+        }
+        run(mut b, g, 240)
+        let c = b.cam(g, W, H)
+        let left = c.ox - MARGIN * c.s
+        let right = c.ox + (23.0 + MARGIN) * c.s
+        let top = c.oy - MARGIN * c.s
+        let bottom = c.oy + (15.0 + MARGIN) * c.s
+        // No empty space visible, and the margin edge itself is reachable.
+        assert left < 0.5 && right > W - 0.5 && top < 0.5 && bottom > H - 0.5
+        assert if side > 0.0 { left > -1.0 && top > -1.0 } else { right < W + 1.0 && bottom < H + 1.0 }
+    }
+}
+
+test "leaving mid-drag ends the drag" {
+    let (b, g) = fresh()
+    b.press(g, 700.0, 366.0, W, H)
+    b.leave()
+    assert b.hover == .None
+    assert b.release(g, 700.0, 366.0, W, H) == .None
+}
+
+test "a click on a taken point is refused with a shake" {
+    let (b, g) = fresh()
+    play(mut b, mut g, [(5, 6)])?
+    let (x, y) = spot(b, g, 5.0, 6.0)
+    b.press(g, x, y, W, H)
+    assert b.release(g, x, y, W, H) == .Some(6 * 24 + 5)
+    assert b.deny_at == .Some(6 * 24 + 5)
+}
+
+test "keyboard target stays on the sheet and in view" {
+    let (b, g) = fresh()
+    b.nudge(g, 0, 0)
+    assert b.hover == .Some(8 * 24 + 12)
+    b.zoom_by(3.0)
+    b.pointer(g, 1.0, 1.0, W, H)
+    run(mut b, g, 120)
+    for _ in 0..40u64 { b.nudge(g, -1, 1) }
+    run(mut b, g, 60)
+    assert b.hover == .Some(15 * 24)
+    let (x, y) = spot(b, g, 0.0, 15.0)
+    assert x > 0.0 && x < W && y > 0.0 && y < H
+}
+
+test "a captured diamond: area, contour from the closing dot, hatching inside" {
+    let (b, g) = fresh()
+    play(mut b, mut g, [(5, 4), (5, 5), (6, 5), (20, 1), (5, 6), (20, 3), (4, 5)])?
+    assert g.territories.len() == 1 && b.lands.len() == 1
+    assert b.lands[0].points == 1
+    assert close_to(area(b, 0), 2.0, 0.0001)
+    assert b.contour.len() == 4
+    assert b.contour[0].x0 == 4.0 && b.contour[0].y0 == 5.0
+    assert close_to(b.lands[0].len, 4.0 * 1.41421, 0.001)
+    let pens: [u64; 4] = [0, 0, 0, 0]
+    for s in b.hatch {
+        pens[s.pen] += 1
+        for p in [(s.x0, s.y0), (s.x1, s.y1)] { assert (p.0 - 5.0).abs() + (p.1 - 5.0).abs() < 1.0 }
+    }
+    for n in pens { assert n >= 5 }
+    // The captured dot pops after the closing dot has landed.
+    assert b.pop[5 * 24 + 5] > b.birth[5 * 24 + 4]
+}
+
+fn at(x: u64, y: u64) -> u64 { y * 24 + x }
+
+test "somebody else's territory inside stays a hole" {
+    let g = dots.rules.Match.new(dots.rules.Sheet.medium(), 2)
+    let small: Vec<u64> = [at(8, 7), at(9, 8), at(8, 9), at(7, 8)]
+    g.territories.push(dots.rules.Territory { seat: 1, outline: move small, inside: [at(8, 8)], captured: [] })
+    let big: Vec<u64> = []
+    for x in 5..11u64 { big.push(at(x, 5)) }
+    for y in 5..11u64 { big.push(at(11, y)) }
+    for x in 0..6u64 { big.push(at(11 - x, 11)) }
+    for y in 0..6u64 { big.push(at(5, 11 - y)) }
+    g.territories.push(dots.rules.Territory { seat: 0, outline: move big, inside: [at(6, 6)], captured: [] })
+    let b = Sheet.new()
+    b.tick(g, 0.016)
+    assert close_to(area(b, 0), 2.0, 0.0001)
+    assert close_to(area(b, 1), 34.0, 0.0001)
+    assert b.lands[0].gone == std.f32.INFINITY
+    // Straight sides are single strokes.
+    let sides: u64 = 0
+    for s in b.contour { if s.zone == 1 { sides += 1 } }
+    assert sides == 4
+    for s in b.hatch {
+        if s.zone != 1 { continue }
+        let mx = (s.x0 + s.x1) * 0.5
+        let my = (s.y0 + s.y1) * 0.5
+        assert (mx - 8.0).abs() + (my - 8.0).abs() > 1.0
+    }
+}
+
+test "a larger territory of the same seat absorbs the old one" {
+    let g = dots.rules.Match.new(dots.rules.Sheet.medium(), 2)
+    g.territories.push(dots.rules.Territory { seat: 0, outline: [8 * 24 + 8 - 24, 8 * 24 + 9, 8 * 24 + 8 + 24, 8 * 24 + 7], inside: [8 * 24 + 8], captured: [] })
+    let b = Sheet.new()
+    b.tick(g, 0.016)
+    g.territories.push(dots.rules.Territory { seat: 0, outline: [6 * 24 + 6, 6 * 24 + 10, 10 * 24 + 10, 10 * 24 + 6], inside: [8 * 24 + 7], captured: [] })
+    b.tick(g, 0.016)
+    assert b.lands[0].gone < b.now
+}
+
+test "a different game without reset is picked up" {
+    let (b, g) = fresh()
+    play(mut b, mut g, [(1, 1)])?
+    let other = dots.rules.Match.new(dots.rules.Sheet.small(), 3)
+    b.tick(other, 0.016)
+    assert b.gw == 16 && b.birth.len() == 192 && b.lands.len() == 0
+    b.pointer(other, 700.0, 366.0, W, H)
+    assert b.hover.is_some()
+}
+
+test "motion does not depend on the frame rate" {
+    let (a, g) = fresh()
+    let (b, _) = fresh()
+    a.wheel(g, 300.0, 300.0, -150.0, W, H)
+    b.wheel(g, 300.0, 300.0, -150.0, W, H)
+    for _ in 0..6u64 { a.tick(g, 0.033333) }
+    for _ in 0..24u64 { b.tick(g, 0.00833325) }
+    assert close_to(a.zoom, b.zoom, 0.005)
+    assert close_to(a.cx, b.cx, 0.02)
+}

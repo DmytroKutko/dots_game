@@ -32,6 +32,9 @@ jobs:
       - name: Verify
         run: ./scripts/verify.sh
 
+      - name: Build for the browser
+        run: ./scripts/build-web.sh
+
   server:
     name: Server functions and local Supabase
     runs-on: ubuntu-24.04

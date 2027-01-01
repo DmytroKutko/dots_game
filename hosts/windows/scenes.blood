@@ -1,0 +1,25 @@
+/// Prepared matches for pictures and checks.
+namespace dots.windows
+
+fn staged(name: str) -> Option<dots.match.State> {
+    match name {
+        "start" => .Some(played(dots.rules.Sheet.medium(), ["Гравець 1", "Гравець 2"], 0))
+        "two" => .Some(played(dots.rules.Sheet.medium(), ["Гравець 1", "Гравець 2"], 70))
+        "four" => .Some(played(dots.rules.Sheet.medium(), ["Дмитро", "Олена", "Максим", "Софія"], 190))
+        // The largest sheet, played to the last point: as much as there can ever be to draw.
+        "full" => .Some(played(dots.rules.Sheet.large(), ["Дмитро", "Олена", "Максим", "Софія"], 768))
+        _ => .None
+    }
+}
+
+/// A match in which bots have made the first `moves` moves.
+fn played(sheet: dots.rules.Sheet, move names: Vec<str>, moves: u64) -> dots.match.State {
+    let s = dots.match.State.new(sheet, move names, 5)
+    let bot = dots.bot.Bot.new(5)
+    for _ in 0..moves {
+        if s.game.ending.is_some() { break }
+        bot.start(s.game, .Easy)
+        while bot.active { if bot.step(s.game, 100000) is .Some(at) { dots.match.reduce(mut s, .Placed(at)) } }
+    }
+    s
+}

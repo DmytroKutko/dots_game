@@ -1,0 +1,171 @@
+/// Captured land as shapes: fill, hatching and contour, worked out once when it is captured.
+namespace dots.view.sheet
+
+/// A piece of contour (`a`..`b` is its place along the walk) or a hatch line (`a` is its place
+/// 0..1 in the sweep, `pen` the colour whose direction it has).
+@derive(Copy) pub struct Seg { pub zone: u64, pub pen: u64, pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32, pub a: f32, pub b: f32 }
+
+/// One row strip of a filled territory: a trapezoid between `y` and `y + 1`.
+@derive(Copy) pub struct Strip { pub zone: u64, pub y: f32, pub l0: f32, pub r0: f32, pub l1: f32, pub r1: f32 }
+
+/// Is the point strictly inside the closed walk? Not meaningful for points on the walk itself.
+fn encloses(outline: Vec<u64>, w: u64, px: f32, py: f32) -> bool {
+    let inside = false
+    for i in 0..outline.len() {
+        let p = outline[i]
+        let q = outline[(i + 1) % outline.len()]
+        let y0 = (p / w).to_f32()
+        let y1 = (q / w).to_f32()
+        if (y0 > py) != (y1 > py) {
+            let x0 = (p % w).to_f32()
+            let x1 = (q % w).to_f32()
+            if x0 + (x1 - x0) * (py - y0) / (y1 - y0) > px { inside = !inside }
+        }
+    }
+    inside
+}
+
+/// Precomputes fill, hatching and contour of `g.territories[k]`. The contour starts at the outline point
+/// nearest to the closing dot `from`.
+fn Sheet.add_zone(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, k: u64, from: Option<u64>, born: f32) {
+    let z = g.territories[k]
+    let w = g.position.sheet.w
+    let n = z.outline.len()
+    let dur = std.f32.clamp(0.25 + 0.03 * n.to_f32(), 0.4, 1.0)
+    let land = Territory { seat: z.seat, born, gone: std.f32.INFINITY, dur, len: 0.0, x: 0.0, y: 0.0, points: z.captured.len() }
+    // Where "+N" starts: the middle of what was captured.
+    for t in z.captured {
+        land.x += (t % w).to_f32() / z.captured.len().to_f32()
+        land.y += (t / w).to_f32() / z.captured.len().to_f32()
+    }
+    if n < 3 { b.lands.push(land); return }
+
+    // Older territories inside this one: own ones dissolve into it, others stay as holes.
+    let holes: Vec<u64> = []
+    for j in 0..k {
+        if g.territories[j].inside.is_empty() { continue }
+        let p = g.territories[j].inside[0]
+        if !encloses(z.outline, w, (p % w).to_f32(), (p / w).to_f32()) { continue }
+        if g.territories[j].seat == z.seat { b.lands[j].gone = std.f32.min(b.lands[j].gone, born + dur * 0.5) } else { holes.push(j) }
+    }
+    let edges: Vec<(f32, f32, f32, f32)> = []
+    push_edges(mut edges, z.outline, w)
+    for h in holes {
+        // Only the outermost holes: one inside another is covered already.
+        let p = g.territories[h].inside[0]
+        let nested = false
+        for o in holes { if o != h && encloses(g.territories[o].outline, w, (p % w).to_f32(), (p / w).to_f32()) { nested = true } }
+        if !nested { push_edges(mut edges, g.territories[h].outline, w) }
+    }
+    b.add_strips(edges, k, g.position.sheet.h)
+    for pen in 0..4u64 { b.add_hatch(edges, k, pen) }
+
+    let start: u64 = 0
+    if from is .Some(at) {
+        for i in 0..n { if dist2(w, z.outline[i], at) < dist2(w, z.outline[start], at) { start = i } }
+    }
+    let i: u64 = 0
+    while i < n {
+        let p = z.outline[(start + i) % n]
+        let x0 = (p % w).to_f32()
+        let y0 = (p / w).to_f32()
+        let q = z.outline[(start + i + 1) % n]
+        let dx = (q % w).to_f32() - x0
+        let dy = (q / w).to_f32() - y0
+        // Straight runs become one stroke.
+        let run: u64 = 1
+        while i + run < n {
+            let c = z.outline[(start + i + run) % n]
+            let e = z.outline[(start + i + run + 1) % n]
+            if (e % w).to_f32() - (c % w).to_f32() != dx || (e / w).to_f32() - (c / w).to_f32() != dy { break }
+            run += 1
+        }
+        let m = run.to_f32()
+        let len = std.f32.sqrt(dx * dx + dy * dy) * m
+        b.contour.push(Seg { zone: k, pen: 0, x0, y0, x1: x0 + dx * m, y1: y0 + dy * m, a: land.len, b: land.len + len })
+        land.len += len
+        i += run
+    }
+    b.lands.push(land)
+}
+
+fn push_edges(mut edges: Vec<(f32, f32, f32, f32)>, outline: Vec<u64>, w: u64) {
+    for i in 0..outline.len() {
+        let p = outline[i]
+        let q = outline[(i + 1) % outline.len()]
+        edges.push(((p % w).to_f32(), (p / w).to_f32(), (q % w).to_f32(), (q / w).to_f32()))
+    }
+}
+
+/// Fill: in every row strip the edges, sorted by x, pair up into trapezoids.
+fn Sheet.add_strips(mut b: dots.view.sheet.Sheet, edges: Vec<(f32, f32, f32, f32)>, zone: u64, rows: u64) {
+    for r in 0..rows {
+        let y = r.to_f32()
+        let cross: Vec<(f32, f32)> = []
+        for e in edges {
+            if std.f32.min(e.1, e.3) != y || e.1 == e.3 { continue }
+            cross.push(if e.1 < e.3 { (e.0, e.2) } else { (e.2, e.0) })
+        }
+        cross.sort_by({ (p: (f32, f32), q: (f32, f32)) -> Ordering => order(p.0 + p.1, q.0 + q.1) })
+        let i: u64 = 0
+        while i + 1 < cross.len() {
+            b.strips.push(Strip { zone, y, l0: cross[i].0, l1: cross[i].1, r0: cross[i + 1].0, r1: cross[i + 1].1 })
+            i += 2
+        }
+    }
+}
+
+fn order(a: f32, b: f32) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// Hatch direction of a pen: blue "\", red "/", green horizontal, purple vertical.
+fn direction(pen: u64) -> (f32, f32) {
+    let d: f32 = 0.70710678
+    match pen { 0 => (d, d), 1 => (d, 0.0 - d), 2 => (1.0, 0.0), _ => (0.0, 1.0) }
+}
+
+fn Sheet.add_hatch(mut b: dots.view.sheet.Sheet, edges: Vec<(f32, f32, f32, f32)>, zone: u64, pen: u64) {
+    let (dx, dy) = direction(pen)
+    let nx = 0.0 - dy
+    let ny = dx
+    let lo = std.f32.INFINITY
+    let hi = std.f32.NEG_INFINITY
+    for e in edges {
+        let c = e.0 * nx + e.1 * ny
+        lo = std.f32.min(lo, c)
+        hi = std.f32.max(hi, c)
+    }
+    let lines = ((hi - lo) / HATCH_STEP).to_u64() + 1
+    for i in 0..lines {
+        // Hand-drawn: distances vary a little. The odd offset keeps lines off the lattice points.
+        let c = lo + (i.to_f32() + 0.9 + 0.3 * (noise(zone * 977 + i) - 0.5)) * HATCH_STEP + 0.00137
+        let cuts: Vec<f32> = []
+        for e in edges {
+            let d0 = e.0 * nx + e.1 * ny - c
+            let d1 = e.2 * nx + e.3 * ny - c
+            if (d0 > 0.0) == (d1 > 0.0) { continue }
+            let t = d0 / (d0 - d1)
+            cuts.push((e.0 + (e.2 - e.0) * t) * dx + (e.1 + (e.3 - e.1) * t) * dy)
+        }
+        cuts.sort_by({ (p: f32, q: f32) -> Ordering => order(p, q) })
+        let j: u64 = 0
+        while j + 1 < cuts.len() {
+            let t0 = cuts[j] + 0.05
+            let t1 = cuts[j + 1] - 0.05
+            if t1 > t0 {
+                b.hatch.push(Seg { zone, pen, x0: nx * c + dx * t0, y0: ny * c + dy * t0, x1: nx * c + dx * t1, y1: ny * c + dy * t1, a: (c - lo) / (hi - lo), b: 0.0 })
+            }
+            j += 2
+        }
+    }
+}
+
+/// Hatch line distance, in cells.
+const HATCH_STEP: f32 = 0.235
+
+/// Stable pseudo-random number in 0..1.
+@overflow(wrap)
+fn noise(i: u64) -> f32 {
+    let h = (i + 1) * 0x9E3779B97F4A7C15
+    let g = (h ^ (h >> 31)) * 0xBF58476D1CE4E5B9
+    ((g >> 40) & 0xFFFF).to_f32() / 65535.0
+}

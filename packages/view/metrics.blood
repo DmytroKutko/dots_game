@@ -1,0 +1,40 @@
+/// Widths of Geologica's letters. In a browser the UI library only guesses the width of text, so the
+/// game brings its own table and lays text out the same way on every platform.
+namespace dots.view.kit
+
+/// Thousandths of the text size, semibold: from the space to "~".
+const LATIN: [u16; 95] = [
+    235, 338, 440, 643, 648, 1040, 761, 240, 354, 354, 569, 648, 282, 394, 282, 464, 683, 451, 595, 585, 602, 588,
+    646, 565, 614, 634, 303, 303, 648, 648, 648, 507, 850, 715, 650, 698, 723, 628, 591, 752, 764, 319, 520, 720,
+    555, 929, 769, 828, 650, 828, 680, 635, 572, 751, 684, 1031, 686, 639, 587, 354, 464, 354, 648, 555, 500, 571,
+    660, 529, 660, 587, 409, 608, 642, 288, 288, 588, 288, 972, 642, 617, 660, 660, 433, 513, 443, 627, 548, 816,
+    589, 565, 506, 354, 319, 354, 648
+]
+
+/// From "А" to "я".
+const CYRILLIC: [u16; 64] = [
+    715, 650, 650, 525, 823, 628, 1023, 624, 769, 769, 720, 758, 929, 764, 828, 764, 650, 698, 572, 661, 879, 686,
+    806, 707, 1111, 1164, 776, 944, 650, 698, 1148, 680, 571, 627, 582, 436, 693, 587, 838, 528, 648, 648, 588,
+    632, 747, 647, 617, 647, 660, 529, 497, 565, 790, 589, 711, 578, 915, 994, 663, 817, 568, 533, 894, 573
+]
+
+/// Regular text is a little narrower than this and never wider.
+pub fn measure(s: str, f: ui.Font) -> f32 {
+    let sum: f32 = 0.0
+    for c in s.chars() { sum += advance(c) }
+    sum * f.size_pt / 1000.0 * if f.face == BOLD { 1.05 } else { 1.0 }
+}
+
+fn advance(c: u32) -> f32 {
+    if c >= 32u32 && c < 127u32 { return LATIN[(c - 32u32).to_u64()].to_f32() }
+    if c >= 0x410u32 && c < 0x450u32 { return CYRILLIC[(c - 0x410u32).to_u64()].to_f32() }
+    match c {
+        0x404u32 => 698.0, 0x454u32 => 537.0
+        0x406u32 | 0x407u32 => 319.0
+        0x456u32 | 0x457u32 => 288.0
+        0x490u32 => 525.0, 0x491u32 => 436.0
+        0xA0u32 => 235.0, 0x2019u32 => 282.0
+        0xD7u32 => 648.0
+        _ => 1000.0
+    }
+}

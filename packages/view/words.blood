@@ -1,0 +1,18 @@
+/// Texts of the match screen. They move to the table of translations with the other screens.
+namespace dots.view
+
+/// The line under a player's name.
+fn status(m: dots.rules.Match, seat: u64) -> str {
+    if m.ending.is_none() { return if m.turn == seat { "ходить" } else { "чекає" } }
+    let best = m.winners()
+    if !best.contains(seat) { "поразка" } else if best.len() > 1 { "нічия" } else { "перемога" }
+}
+
+fn summary(m: dots.rules.Match) -> str {
+    let s = m.position.sheet
+    match m.ending {
+        .None => "Поле ${s.w}×${s.h}, вільних перетинів: ${m.position.free}"
+        .Some(.SheetFull) => "Вільних перетинів не лишилося. Ходів: ${m.moves.len()}"
+        .Some(_) => "Партію завершено. Ходів: ${m.moves.len()}"
+    }
+}

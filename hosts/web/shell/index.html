@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Крапки</title>
+<style>
+  @font-face { font-family: Geologica; src: url(fonts/Geologica.ttf); font-weight: 100 900; }
+  :root { color-scheme: light dark; --frame: #E9EAEC; --ink: #1D2C63; }
+  @media (prefers-color-scheme: dark) { :root { --frame: #26282D; --ink: #FFFFFF; } }
+  html, body { margin: 0; height: 100%; background: var(--frame); overflow: hidden; }
+  #game { position: fixed; inset: 0; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #game canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #problem { position: fixed; inset: 0; margin: auto; width: min(90%, 440px); height: fit-content; font: 400 17px/1.5 Geologica, sans-serif; color: var(--ink); text-align: center; }
+</style>
+</head>
+<body>
+<div id="game" tabindex="0" role="application" aria-label="Крапки">
+  <canvas id="shapes"></canvas>
+  <canvas id="texts"></canvas>
+  <canvas id="shapes-over"></canvas>
+  <canvas id="texts-over"></canvas>
+</div>
+<p id="problem" role="alert" hidden></p>
+<script type="module" src="shell.js"></script>
+</body>
+</html>

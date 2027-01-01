@@ -1,0 +1,172 @@
+/// The match screen: its state, what the player can do on it, and how it moves with time.
+namespace dots.view
+
+@derive(Copy, Eq) pub enum Msg {
+    SheetMove { x: f32, y: f32, w: f32, h: f32 }
+    SheetDown { x: f32, y: f32, w: f32, h: f32 }
+    SheetUp { x: f32, y: f32, w: f32, h: f32 }
+    SheetWheel { x: f32, y: f32, dy: f32, w: f32, h: f32 }
+    SheetLeave
+    ZoomIn
+    ZoomOut
+    ZoomFit
+    Nudge { dx: i64, dy: i64 }
+    PlaceTarget
+    Finish
+    Again
+    /// Pressed anywhere in the window.
+    Splash { x: f32, y: f32 }
+}
+
+pub struct Screen {
+    pub play: dots.match.State
+    pub sheet: dots.view.sheet.Sheet
+    pub ink: dots.view.ink.Ink
+    pub touch: dots.view.kit.Touch
+    /// Window size and pointer, in points.
+    pub w: f32 = 1280.0
+    pub h: f32 = 800.0
+    pub mx: f32 = -100.0
+    pub my: f32 = -100.0
+    pub dark: bool = false
+    pub calm: bool = false
+    /// Seconds since the start and since this match appeared.
+    pub now: f32 = 0.0
+    pub since: f32 = 0.0
+    /// 0 light .. 1 dark, on its way while the theme changes.
+    pub tone: f32 = -1.0
+    /// Shown scores roll toward the real ones.
+    pub shown: [f32; 4] = [0.0; 4]
+    /// Seconds left in which a second click on "finish" ends the match.
+    pub sure: f32 = 0.0
+    /// A clean page is sliding over the finished match.
+    pub turning: bool = false
+    pub seed: u64
+    /// A dot was placed since the last frame, where and how long ago the last one was.
+    priv placed: bool = false
+    priv last: Option<u64> = .None
+    priv last_age: f32 = 100.0
+}
+
+/// How long the button asks "are you sure".
+const SURE: f32 = 3.0
+/// A second click of a double click on a fresh dot is not a mistake to shake at.
+const DOUBLE_CLICK: f32 = 0.4
+const PAGE: f32 = 0.5
+
+pub fn Screen.new(move play: dots.match.State, seed: u64) -> dots.view.Screen {
+    let s = Screen { play, seed, sheet: dots.view.sheet.Sheet.new(), ink: dots.view.ink.Ink.new(), touch: dots.view.kit.Touch {} }
+    s.sheet.reset(s.play.game)
+    s
+}
+
+pub fn Screen.palette(s: dots.view.Screen) -> dots.view.kit.Palette {
+    dots.view.kit.Palette {
+        touch: s.touch.clone()
+        ..dots.view.kit.blend(dots.view.kit.palette(false), dots.view.kit.palette(true), dots.view.motion.ease_in_out(s.tone), s.dark)
+    }
+}
+
+pub fn Screen.is_over(s: dots.view.Screen) -> bool { s.play.game.ending.is_some() }
+
+/// Seat the header points at: whose turn it is, or who has won.
+fn Screen.leader(s: dots.view.Screen) -> u64 {
+    if !s.is_over() { return s.play.game.turn }
+    let best = s.play.game.winners()
+    if best.len() > 0 { best[0] } else { 0 }
+}
+
+fn Screen.pen(s: dots.view.Screen) -> ui.Color { dots.view.kit.pen(s.play.pens[s.leader()]) }
+
+/// Entrance progress of the i-th element.
+fn Screen.t(s: dots.view.Screen, i: u64) -> f32 { if s.calm { 1.0 } else { dots.view.motion.stagger(s.now, i) } }
+
+pub fn Screen.hear(mut s: dots.view.Screen, msg: dots.view.Msg) {
+    match msg {
+        .SheetMove { x, y, w, h } => s.sheet.pointer(s.play.game, x, y, w, h)
+        .SheetDown { x, y, w, h } => s.sheet.press(s.play.game, x, y, w, h)
+        .SheetUp { x, y, w, h } => {
+            if s.sheet.release(s.play.game, x, y, w, h) is .Some(at) { s.place(at) }
+        }
+        .SheetWheel { x, y, dy, w, h } => s.sheet.wheel(s.play.game, x, y, dy, w, h)
+        .SheetLeave => s.sheet.leave()
+        .ZoomIn => s.sheet.zoom_by(1.4)
+        .ZoomOut => s.sheet.zoom_by(1.0 / 1.4)
+        .ZoomFit => s.sheet.zoom_fit()
+        .Nudge { dx, dy } => s.sheet.nudge(s.play.game, dx, dy)
+        .PlaceTarget => { if s.sheet.hover is .Some(at) { s.place(at) } }
+        .Finish => {
+            if s.is_over() { return }
+            if s.sure <= 0.0 { s.sure = SURE; return }
+            s.sure = 0.0
+            dots.match.reduce(mut s.play, .Finished)
+            s.end()
+        }
+        .Again => { if s.is_over() { s.turning = true } }
+        .Splash { x, y } => {
+            s.mx = x
+            s.my = y
+            // On the sheet the dot itself makes the splash.
+            if s.sheet.hover.is_none() { s.ink.splash(x, y, s.pen()) }
+        }
+    }
+}
+
+/// Puts a dot for the player to move. Of several clicks in one frame only the first counts.
+fn Screen.place(mut s: dots.view.Screen, at: u64) {
+    if s.placed || s.turning || s.is_over() { return }
+    if !s.play.may_place(at) {
+        if s.last != .Some(at) || s.last_age > DOUBLE_CLICK { s.sheet.deny(at) }
+        return
+    }
+    dots.match.reduce(mut s.play, .Placed(at))
+    s.placed = true
+    s.last = .Some(at)
+    s.last_age = 0.0
+    s.sure = 0.0
+    s.sheet.on_placed(s.play.game)
+    if s.is_over() { s.end() }
+}
+
+/// The match has just ended: a single winner gets the celebration.
+fn Screen.end(mut s: dots.view.Screen) {
+    if s.play.game.winners().len() == 1 { s.ink.celebrate(s.w, s.h, s.pen()) }
+}
+
+/// Advances everything by `dt` seconds.
+pub fn Screen.frame(mut s: dots.view.Screen, dt: f32) {
+    s.placed = false
+    s.last_age += dt
+    s.now += dt
+    s.since += dt
+    s.sure = std.num.max<f32>(s.sure - dt, 0.0)
+    let tone: f32 = if s.dark { 1.0 } else { 0.0 }
+    s.tone = if s.tone < 0.0 { tone } else { s.tone + std.f32.clamp(tone - s.tone, 0.0 - dt / 0.22, dt / 0.22) }
+    if s.turning {
+        s.sheet.wiped += dt / PAGE
+        if s.sheet.wiped >= 1.0 { s.fresh() }
+    }
+    s.ink.tick(dt, s.mx, s.my, s.pen(), s.calm)
+    s.sheet.quiet = s.turning || s.is_over()
+    s.sheet.tick(s.play.game, dt)
+    for i in 0..4u64 {
+        let real = s.play.game.scores[i].to_f32()
+        s.shown[i] = if s.calm { real } else { roll(s.shown[i], real, dt) }
+    }
+}
+
+fn Screen.fresh(mut s: dots.view.Screen) {
+    s.seed = s.seed * 31 % 1000003 + 7
+    dots.match.reduce(mut s.play, .Repeated { seed: s.seed })
+    s.sheet.reset(s.play.game)
+    s.turning = false
+    s.since = 0.0
+    s.last = .None
+}
+
+/// Moves a shown score toward the real one: fast when far, never slower than two points a second.
+fn roll(from: f32, to: f32, dt: f32) -> f32 {
+    let d = to - from
+    let step = std.num.max<f32>(d.abs() * dots.view.motion.follow(5.0, dt), 2.0 * dt)
+    if d.abs() <= step { to } else if d > 0.0 { from + step } else { from - step }
+}

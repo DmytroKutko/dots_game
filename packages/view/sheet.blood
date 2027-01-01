@@ -1,0 +1,183 @@
+/// The sheet of squared paper on the screen: what has appeared on it and when.
+///
+/// Positions are in cells: the point (3, 5) is 3.0, 5.0. Animations are stored as birth times on the
+/// sheet's own clock (`now`), so drawing changes nothing and every frame rate shows the same motion.
+namespace dots.view.sheet
+
+/// Blank paper around the field, in cells.
+const MARGIN: f32 = 0.6
+
+const MAX_ZOOM: f32 = 4.0
+
+/// A press that travels further than this many points is a pan, not a click.
+const SLOP: f32 = 6.0
+
+/// Birth time of things that were never animated.
+const LONG_AGO: f32 = -1000.0
+
+/// Animation state of `Match.territories[k]`; `points` is what "+N" shows at (`x`, `y`), 0 for nothing.
+@derive(Copy) pub struct Territory { pub seat: u64, pub born: f32, pub gone: f32, pub dur: f32, pub len: f32, pub x: f32, pub y: f32, pub points: u64 }
+
+pub struct Sheet {
+    /// Displayed zoom, 1.0 = 100 %.
+    pub zoom: f32
+    /// Target intersection under the cursor or chosen by keyboard, also when a dot cannot go there.
+    pub hover: Option<u64>
+    pub now: f32
+    pub gw: u64
+    pub gh: u64
+    /// Last known box size in points.
+    pub vw: f32
+    pub vh: f32
+    /// Camera centre, its speed, and the zoom being approached about a fixed point.
+    pub cx: f32
+    pub cy: f32
+    pub vx: f32
+    pub vy: f32
+    pub zoom_to: f32
+    pub zooming: bool
+    pub ax: f32
+    pub ay: f32
+    pub fx: f32
+    pub fy: f32
+    /// Press and pan.
+    pub down: bool
+    pub panning: bool
+    pub px: f32
+    pub py: f32
+    pub pcx: f32
+    pub pcy: f32
+    pub pressed: Option<u64>
+    pub lcx: f32
+    pub lcy: f32
+    /// Cursor (raw and smoothed) and its presence 0..1.
+    pub inside: bool
+    pub mx: f32
+    pub my: f32
+    pub sx: f32
+    pub sy: f32
+    pub near: f32
+    /// Gliding target, its presence, and the presence of the "closed" cross.
+    pub hx: f32
+    pub hy: f32
+    pub ha: f32
+    pub na: f32
+    /// Gliding last-move ring.
+    pub rx: f32
+    pub ry: f32
+    pub placed_at: f32
+    /// Nobody may put a dot now, so the target and its links stay away.
+    pub quiet: bool
+    /// The intersection whose links are shown, for which seat, and how far they reach.
+    pub link_at: Option<u64>
+    pub link_seat: u64
+    pub link: f32
+    /// Where a keyboard step sends the camera.
+    pub gliding: bool
+    pub tcx: f32
+    pub tcy: f32
+    /// How far a clean page has covered the old match, 0..1; `reset` starts anew.
+    pub wiped: f32
+    pub deny_at: Option<u64>
+    pub deny_t: f32
+    pub birth: Vec<f32>
+    pub pop: Vec<f32>
+    pub lands: Vec<dots.view.sheet.Territory>
+    pub contour: Vec<dots.view.sheet.Seg>
+    pub hatch: Vec<dots.view.sheet.Seg>
+    pub strips: Vec<dots.view.sheet.Strip>
+}
+
+pub fn Sheet.new() -> dots.view.sheet.Sheet {
+    Sheet {
+        zoom: 1.0, hover: .None, now: 0.0, gw: 0, gh: 0, vw: 0.0, vh: 0.0
+        cx: 0.0, cy: 0.0, vx: 0.0, vy: 0.0, zoom_to: 1.0, zooming: false, ax: 0.0, ay: 0.0, fx: 0.0, fy: 0.0
+        down: false, panning: false, px: 0.0, py: 0.0, pcx: 0.0, pcy: 0.0, pressed: .None, lcx: 0.0, lcy: 0.0
+        inside: false, mx: 0.0, my: 0.0, sx: 0.0, sy: 0.0, near: 0.0
+        hx: 0.0, hy: 0.0, ha: 0.0, na: 0.0, rx: 0.0, ry: 0.0, placed_at: LONG_AGO, deny_at: .None, deny_t: LONG_AGO
+        wiped: 0.0, quiet: false, link_at: .None, link_seat: 0, link: 0.0, gliding: false, tcx: 0.0, tcy: 0.0
+        birth: [], pop: [], lands: [], contour: [], hatch: [], strips: []
+    }
+}
+
+/// New game: forget everything and play the "sheet appears, lines draw on" intro. Dots and
+/// territories already in `g` arrive in a wave after the lines.
+pub fn Sheet.reset(mut b: dots.view.sheet.Sheet, g: dots.rules.Match) {
+    let vw = b.vw
+    let vh = b.vh
+    b = Sheet.new()
+    b.vw = vw
+    b.vh = vh
+    b.fit_field(g)
+    for i in 0..g.position.dots.len() {
+        if g.position.dots[i] == 0 { continue }
+        let at = 0.45 + 0.022 * ((i % g.position.sheet.w) + i / g.position.sheet.w).to_f32()
+        b.birth[i] = at
+    }
+    for k in 0..g.territories.len() {
+        let born = 1.0 + 0.12 * std.num.min<u64>(k, 10).to_f32()
+        b.add_zone(g, k, .None, born)
+        b.lands[k].points = 0
+        if g.territories[k].outline.len() > 0 { b.pop_dots(g, k, g.territories[k].outline[0], born) }
+    }
+    if g.moves.len() > 0 {
+        let last = g.moves[g.moves.len() - 1]
+        b.rx = (last % g.position.sheet.w).to_f32()
+        b.ry = (last / g.position.sheet.w).to_f32()
+    }
+}
+
+/// Sizes the per-cell arrays for `g` and centres the camera.
+fn Sheet.fit_field(mut b: dots.view.sheet.Sheet, g: dots.rules.Match) {
+    b.gw = g.position.sheet.w
+    b.gh = g.position.sheet.h
+    b.cx = (g.position.sheet.w - 1).to_f32() * 0.5
+    b.cy = (g.position.sheet.h - 1).to_f32() * 0.5
+    b.birth = Vec.filled(g.position.sheet.w * g.position.sheet.h, LONG_AGO)
+    b.pop = Vec.filled(g.position.sheet.w * g.position.sheet.h, LONG_AGO)
+    b.lands.clear()
+    b.contour.clear()
+    b.hatch.clear()
+    b.strips.clear()
+}
+
+/// Catches up with a game that changed without `on_placed` or `reset`; new things appear at once.
+fn Sheet.sync(mut b: dots.view.sheet.Sheet, g: dots.rules.Match) {
+    if b.gw != g.position.sheet.w || b.gh != g.position.sheet.h || b.lands.len() > g.territories.len() { b.fit_field(g) }
+    while b.lands.len() < g.territories.len() { b.add_zone(g, b.lands.len(), .None, LONG_AGO) }
+}
+
+/// Call once per accepted move, with the match after it.
+pub fn Sheet.on_placed(mut b: dots.view.sheet.Sheet, g: dots.rules.Match) {
+    let at = g.moves[g.moves.len() - 1]
+    if b.gw != g.position.sheet.w || b.gh != g.position.sheet.h { b.fit_field(g) }
+    if g.moves.len() <= 1 {
+        b.rx = (at % g.position.sheet.w).to_f32()
+        b.ry = (at / g.position.sheet.w).to_f32()
+    }
+    b.birth[at] = b.now
+    b.placed_at = b.now
+    b.deny_at = .None
+    while b.lands.len() < g.territories.len() {
+        let k = b.lands.len()
+        b.add_zone(g, k, .Some(at), b.now + 0.14)
+        b.pop_dots(g, k, at, b.now + 0.14)
+    }
+}
+
+/// Captured dots pop hollow one after another, the nearest to `from` first.
+fn Sheet.pop_dots(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, k: u64, from: u64, born: f32) {
+    let order = g.territories[k].captured.clone()
+    order.sort_by({ (p: u64, q: u64) -> Ordering => dist2(g.position.sheet.w, p, from).cmp(dist2(g.position.sheet.w, q, from)) })
+    let step = std.f32.min(0.08, 0.9 / (order.len() + 1).to_f32())
+    for j in 0..order.len() { b.pop[order[j]] = born + 0.28 + step * j.to_f32() }
+}
+
+fn dist2(w: u64, a: u64, b: u64) -> u64 {
+    let dx = (a % w).to_i64() - (b % w).to_i64()
+    let dy = (a / w).to_i64() - (b / w).to_i64()
+    (dx * dx + dy * dy).to_u64()
+}
+
+/// Whether a dot may be put at `at` now.
+fn is_open(g: dots.rules.Match, at: u64) -> bool { g.ending.is_none() && g.position.is_free(at) }

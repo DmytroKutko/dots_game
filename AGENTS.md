@@ -11,7 +11,7 @@ This file is the single source of truth for all AI coding agents working on the 
 * **Language:** Blood, pinned in `workspace.blood`. The server shell is TypeScript on Supabase.
 * **UI languages:** Ukrainian is the source; English, Polish, German, Spanish, French and Italian come in stage 4
 * **Application ID:** `io.github.dkutko.dotsgame`
-* **Status:** stage 1 of 4, see [`docs/plans/stage-1-foundation.md`](docs/plans/stage-1-foundation.md)
+* **Status:** stage 2 of 4, see [`docs/plans/stage-2-client.md`](docs/plans/stage-2-client.md)
 
 ## 2. Where Things Are
 

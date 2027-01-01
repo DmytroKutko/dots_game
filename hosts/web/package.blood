@@ -1,0 +1,12 @@
+Package {
+    name: "dots.web"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "dots.match", caps: [] }
+        Dep { name: "dots.rules", caps: [] }
+        Dep { name: "dots.view" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.web", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: ["open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*"] }
+}
