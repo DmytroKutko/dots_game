@@ -29,7 +29,7 @@ The edge of the sheet does not close a chain. The [full rules](docs/game-rules.m
 
 ## Ways to play
 
-| | |
+| Mode | Who you meet |
 | --- | --- |
 | **Quick match** | Two to four players, found online. A match of four starts at once. |
 | **With friends** | Open a room and send its link or its six-letter code. |
@@ -60,24 +60,18 @@ The Windows game has no paid certificate, so Windows may ask before the first st
 The whole game, from the rules to the last splash of ink, is written in [Blood](https://github.com/anomalyco/blood): one language and one codebase for all three platforms. Only thin shells speak to the system, with a little JavaScript in the browser, Java on Android, C on Windows and TypeScript on the server.
 
 ```mermaid
-flowchart TB
-    subgraph hosts ["Hosts: window, input, network"]
-        windows[Windows] ~~~ web["Browser<br>(WebAssembly)"] ~~~ android[Android]
-    end
-    subgraph shared ["Shared by every platform"]
-        bridge["bridge<br>notes between game and system"] --> view["view<br>screens, sheet, animations"]
-        view --> match["match<br>a match and its players"] & online["online<br>rooms, search, connection"] & settings["settings"]
-        match --> bot["bot<br>three levels"]
-        bot --> rules
-        online --> rules(["rules<br>dots, chains, captures"])
-    end
-    subgraph backend ["Supabase"]
-        functions["Edge Functions"] --> judge["judge<br>(WebAssembly)"]
-        functions --> db[("Postgres")]
-    end
-    hosts --> bridge
-    judge --> rules
-    hosts <-. "moves and matches" .-> backend
+flowchart LR
+    hosts["<b>Hosts</b><br>Windows<br>Browser<br>Android"]
+    bridge["<b>bridge</b><br>notes between<br>game and system"]
+    view["<b>view</b><br>screens, sheet,<br>animations"]
+    features["<b>Features</b><br>match<br>online<br>settings"]
+    domain["<b>Domain</b><br>rules<br>bot"]
+    server["<b>Supabase</b><br>Edge Functions<br>Postgres"]
+    judge["<b>judge</b><br>checks moves,<br>in WebAssembly"]
+
+    hosts --> bridge --> view --> features --> domain
+    hosts <-. "moves" .-> server
+    server --> judge --> domain
 ```
 
 - **Clean Architecture.** Dependencies point inwards. The rules know nothing about screens, networks or clocks, and the compiler refuses a pure package that tries to reach the system.
