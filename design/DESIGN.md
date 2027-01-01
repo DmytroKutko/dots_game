@@ -50,6 +50,7 @@ Reference sizes: web 1440×900, tablet 834×1194, phone 390×844. The host lobby
 * **Web:** controls in a left panel, sheet or form on the right. During play the players are on top and the sheet fills the width.
 * **Tablet and phone:** controls stack around the sheet. During play a minimap shows the visible part, and the confirm bar stays at the bottom. Three and four players stand on a phone as a grid of two columns, not in one row as in the picture: whole names fit that way. A phone on its side has the sheet over the whole height and a panel on the right.
 * **Every screen around a match** goes from the choices at the top to one main button, which stays at the bottom and never scrolls away. A phone on its side puts the heading into the top bar, and all controls fit without scrolling: the menu becomes a grid, and levels, names and half of the rules move to the other side.
+* **Rules** take the whole window: four pictures that play themselves, in a row, two by two or one under another, and six short sections under them. With calm effects the pictures stand still, finished.
 * **Above a keyboard** only the line being written stays; Enter does what the main button would do.
 * **Online** the player on turn has the time left beside the name, in a grid too.
 

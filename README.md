@@ -7,7 +7,7 @@
 **The pen-and-paper classic, alive on every screen.**<br>
 Surround the other dots, take them, and watch your own.
 
-<a href="https://github.com/anomalyco/blood"><img src="docs/media/written-in-blood.png" height="44" alt="Written in Blood"></a>
+<a href="https://github.com/anomalyco/blood"><img src="docs/media/written-in-blood.png" height="44" alt="Written in Blood 0.0.30"></a>
 
 <a href="https://dmytrokutko.github.io/dots_game/"><img src="docs/media/button-play.png" height="44" alt="Play in the browser"></a>
 <a href="https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk"><img src="docs/media/button-android.png" height="44" alt="Download the APK for Android"></a>
@@ -59,7 +59,7 @@ The Windows game has no paid certificate, so Windows may ask before the first st
 
 ## How it is built
 
-The game is written in [Blood](https://github.com/anomalyco/blood), one codebase for Windows, Android and the browser. A little TypeScript connects it to Supabase, which runs the online matches.
+The game is written in [Blood](https://github.com/anomalyco/blood) 0.0.30, one codebase for Windows, Android and the browser. A little TypeScript connects it to Supabase, which runs the online matches.
 
 ```mermaid
 flowchart LR

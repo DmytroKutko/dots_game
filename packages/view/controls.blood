@@ -55,7 +55,7 @@ fn Touch.spot(t: dots.view.kit.Touch, id: ui.Id) -> dots.view.kit.Spot {
 
 @derive(Copy, Eq) pub enum Kind { Primary, Outline, Ghost }
 
-@derive(Copy, Eq) pub enum Icon { Back, Arrow, Sliders, Minus, Plus, Expand, Human, Bot, Check, Copy, Globe }
+@derive(Copy, Eq) pub enum Icon { Back, Arrow, Sliders, Minus, Plus, Expand, Human, Bot, Check, Copy, Globe, GitHub }
 
 const HOVER: motion.Token = motion.Token { enter: motion.Spring { duration: 0.34, bounce: 0.0 }, exit: motion.Spring { duration: 0.3, bounce: 0.0 } }
 
@@ -110,6 +110,10 @@ fn outline(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, r: f32, st: ui.
 @derive(Copy) struct Grid { x: f32, y: f32, s: f32 }
 
 fn Grid.at(g: dots.view.kit.Grid, gx: f32, gy: f32) -> ui.canvas.Pt { pt(g.x + (gx - 12.0) * g.s, g.y + (gy - 12.0) * g.s) }
+
+/// The cat of GitHub and its tail, as outlines on the 24 grid.
+const CAT: [(f32, f32); 40] = [(16.0, 22.0), (16.0, 18.1), (15.9, 17.2), (15.6, 16.3), (15.1, 15.5), (16.9, 15.2), (18.7, 14.5), (20.1, 13.2), (21.1, 11.3), (21.5, 8.5), (21.3, 7.2), (20.8, 5.9), (20.0, 4.8), (20.3, 3.5), (20.3, 2.2), (19.9, 1.0), (18.6, 1.2), (17.5, 1.6), (16.0, 2.5), (13.7, 2.1), (11.3, 2.1), (9.0, 2.5), (7.5, 1.6), (6.4, 1.2), (5.1, 1.0), (4.7, 2.2), (4.7, 3.5), (5.0, 4.8), (4.2, 5.9), (3.7, 7.2), (3.5, 8.5), (3.9, 11.3), (4.9, 13.2), (6.3, 14.5), (8.1, 15.2), (9.9, 15.5), (9.4, 16.3), (9.1, 17.2), (9.0, 18.1), (9.0, 22.0)]
+const TAIL: [(f32, f32); 6] = [(9.0, 19.0), (6.5, 19.3), (5.0, 18.7), (3.9, 17.7), (3.0, 16.6), (2.0, 16.0)]
 
 /// An icon centred at `x`,`y`; `size` is the side of the design's 24 grid (22 pt there).
 /// `hot` 0..1 plays its small hover gesture.
@@ -189,6 +193,14 @@ pub fn icon(mut c: ui.canvas.Ctx, which: dots.view.kit.Icon, x: f32, y: f32, siz
             c.line(g.at(3.5, 12.0), g.at(20.5, 12.0), st)
             c.arc(g.at(19.5 - d, 12.0), 11.3 * s, PI - 0.84, PI + 0.84, st)
             c.arc(g.at(4.5 + d, 12.0), 11.3 * s, -0.84, 0.84, st)
+        }
+        .GitHub => {
+            // The tail wags.
+            for k in 1..CAT.len { c.line(g.at(CAT[k - 1].0, CAT[k - 1].1), g.at(CAT[k].0, CAT[k].1), st) }
+            for k in 1..TAIL.len {
+                let (d0, d1) = (0.5 * hot * (k - 1).to_f32(), 0.5 * hot * k.to_f32())
+                c.line(g.at(TAIL[k - 1].0, TAIL[k - 1].1 - d0), g.at(TAIL[k].0, TAIL[k].1 - d1), st)
+            }
         }
         .Check => {
             let d = 1.5 * hot

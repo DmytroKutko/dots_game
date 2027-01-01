@@ -10,6 +10,8 @@
 | Browser | `fetch` | `localStorage` |
 | Android | `HttpURLConnection` | `SharedPreferences` |
 
+The host says `opens` when it can show a page in a browser; the menu then has a button to the project on GitHub, and a press sends `open` with the address. Windows and the browser do, Android does not. Windows opens nothing but `https://` addresses.
+
 Two more pairs carry an invitation: `copy` puts a link or a code on the clipboard and `copied` says whether it worked; `place` tells where the game opens in a browser and `room` which room a link leads to. A link looks like `https://…/dots_game/#CODE`. The part after `#` never reaches the server of the page.
 
 **On Android** the window announces itself before its View does, and a View that is not attached drops every event. `GameActivity` therefore starts the notes through `View.post`.
