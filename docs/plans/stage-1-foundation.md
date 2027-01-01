@@ -81,6 +81,7 @@ pub fn agrees(m: dots.rules.Match, seat: u64) -> bool
 
 - [ ] `hosts/server`: export `judge(ptr, len) -> ptr` for WebAssembly. Input: sheet, players, accepted commands, new command, as JSON. Output: accepted or refusal, next seat, scores, standing, ending.
 - [ ] `supabase/functions/match`: a thin function that loads the module and answers on the local Supabase.
+- [ ] Only the three sheet sizes are accepted. Nothing in a match depends on the device, so a phone and a browser can play together.
 - [ ] One recorded set of matches gives the same answers in the native build and in WebAssembly. Damaged and reordered lists are refused.
 - [ ] Replay of a full 32×24 match takes less than 100 ms.
 - [ ] CI builds the module and runs the Deno tests.
