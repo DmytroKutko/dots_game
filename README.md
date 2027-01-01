@@ -7,6 +7,11 @@
 **The pen-and-paper classic, alive on every screen.**<br>
 Surround the other dots, take them, and watch your own.
 
+<a href="https://github.com/anomalyco/blood"><img src="docs/media/written-in-blood.png" height="56" alt="Written in Blood: 94% of the game's code"></a>
+
+One game for Windows, Android and the browser, from the rules to the last animation in the [Blood](https://github.com/anomalyco/blood) language.<br>
+TypeScript appears only on the server, to connect the game to Supabase.
+
 <a href="https://dmytrokutko.github.io/dots_game/"><img src="docs/media/button-play.png" height="44" alt="Play in the browser"></a>
 <a href="https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk"><img src="docs/media/button-android.png" height="44" alt="Download the APK for Android"></a>
 <a href="https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-windows.zip"><img src="docs/media/button-windows.png" height="44" alt="Download the ZIP for Windows"></a>
@@ -57,7 +62,14 @@ The Windows game has no paid certificate, so Windows may ask before the first st
 
 ## Written in Blood
 
-The whole game, from the rules to the last splash of ink, is written in [Blood](https://github.com/anomalyco/blood): one language and one codebase for all three platforms. Only thin shells speak to the system, with a little JavaScript in the browser, Java on Android, C on Windows and TypeScript on the server.
+This project is an experiment in how far one young language can go: [Blood](https://github.com/anomalyco/blood) draws the interface, plays the bots, keeps the state, speaks to the server and judges every move, on three platforms from one codebase.
+
+| Language | Lines | What it does |
+| --- | ---: | --- |
+| **Blood** | **11,100** | **The game: rules, bots, screens, animations, online play, and the judge on the server** |
+| TypeScript | 1,900 | Supabase functions around that judge, and tools that test them |
+| SQL | 700 | Tables and rights of the database |
+| JavaScript, Java, C | 700 | Thin shells where a browser, Android or Windows wants its own language |
 
 ```mermaid
 flowchart LR
