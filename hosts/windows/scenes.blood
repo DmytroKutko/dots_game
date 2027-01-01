@@ -1,7 +1,7 @@
 /// Prepared matches for pictures and checks.
 namespace dots.windows
 
-const SCENES: str = "menu, bots, local, leave, result, rules, settings, nickname, search, friends, start, two, three, four, full"
+const SCENES: str = "menu, bots, local, leave, result, rules, settings, nickname, search, friends, room, start, two, three, four, full"
 
 /// Opens the screen `name`; false when there is none.
 fn stage(mut a: dots.view.App, name: str) -> bool {
@@ -15,6 +15,12 @@ fn stage(mut a: dots.view.App, name: str) -> bool {
         "nickname" => a.show(.Nickname)
         "search" => a.show(.Search)
         "friends" => a.show(.Friends)
+        // The widest code there can be.
+        "room" => {
+            a.online.state.name = "Олена"
+            a.online.state.room = .Some(dots.online.Room { code: "WWWWWW", sheet: medium, players: [dots.online.Guest { name: "Олена", host: true }, dots.online.Guest { name: "Максим", host: false }] })
+            a.show(.Room)
+        }
         "start" => { a.screen.open(played(medium, ["Гравець 1", "Гравець 2"], 0)); a.show(.Match) }
         "two" => { a.screen.open(played(medium, ["Гравець 1", "Гравець 2"], 70)); a.show(.Match) }
         "three" => { a.screen.open(played(medium, ["Гравець 1", "Найдовше імʼя", "Гравець 3"], 90)); a.show(.Match) }

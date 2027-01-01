@@ -55,7 +55,7 @@ fn Touch.spot(t: dots.view.kit.Touch, id: ui.Id) -> dots.view.kit.Spot {
 
 @derive(Copy, Eq) pub enum Kind { Primary, Outline, Ghost }
 
-@derive(Copy, Eq) pub enum Icon { Back, Arrow, Sliders, Minus, Plus, Expand, Human, Bot, Check }
+@derive(Copy, Eq) pub enum Icon { Back, Arrow, Sliders, Minus, Plus, Expand, Human, Bot, Check, Copy }
 
 const HOVER: motion.Token = motion.Token { enter: motion.Spring { duration: 0.34, bounce: 0.0 }, exit: motion.Spring { duration: 0.3, bounce: 0.0 } }
 
@@ -172,6 +172,15 @@ pub fn icon(mut c: ui.canvas.Ctx, which: dots.view.kit.Icon, x: f32, y: f32, siz
             dot(mut c, x, y - (7.7 + up) * s, 1.7 * s, ink)
             dot(mut c, x - 3.0 * s, y + 2.3 * s, 1.5 * s, ink)
             dot(mut c, x + 3.0 * s, y + 2.3 * s, 1.5 * s, ink)
+        }
+        .Copy => {
+            // Two sheets; the front one moves away a little.
+            let d = 1.2 * hot
+            outline(mut c, x - (3.5 - d) * s, y - (3.5 - d) * s, 12.0 * s, 12.0 * s, 2.5 * s, st, 1.0)
+            c.line(g.at(5.5 - d, 15.5 - d), g.at(4.5 - d, 15.5 - d), st)
+            c.line(g.at(3.5 - d, 14.5 - d), g.at(3.5 - d, 4.5 - d), st)
+            c.line(g.at(4.5 - d, 3.5 - d), g.at(14.5 - d, 3.5 - d), st)
+            c.line(g.at(15.5 - d, 4.5 - d), g.at(15.5 - d, 5.5 - d), st)
         }
         .Check => {
             let d = 1.5 * hot

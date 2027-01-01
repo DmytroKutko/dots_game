@@ -121,6 +121,12 @@ fn friends(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pal
     } })
 }
 
+/// The size of a room code and its width. A code is always whole: a wide one gets smaller instead.
+fn code_size(code: str, most: f32, room: f32) -> (f32, f32) {
+    let wide = dots.view.kit.measure(code, dots.view.kit.font(most, dots.view.kit.BOLD)) + 4.0
+    if wide <= room { (most, wide) } else { (most * (room - 4.0) / (wide - 4.0), room) }
+}
+
 fn room(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
     let probe = a.plan(0.0, 0.0)
     let o = a.online.state
@@ -138,13 +144,9 @@ fn room(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palett
         if n.shape != .Short { dots.view.kit.line(mut v, "label", "Код кімнати", dots.view.kit.font(16.0, dots.view.kit.REG), CAPTION, p.ink, n.panel, a.t(2)) }
         let high: f32 = if n.shape == .Short { 48.0 } else { 62.0 }
         v.row("code", ui.Box { h: .Fixed { pt: high }, gap: 10.0, align: .Center }) { mut v =>
-            let wide = n.panel - 130.0
-            let size: f32 = if n.shape == .Short { 36.0 } else { 44.0 }
-            let taken = dots.view.kit.measure(code, dots.view.kit.font(size, dots.view.kit.BOLD))
-            // With a little room to spare: a line that only just fits ends with dots.
-            let size = size * std.num.min<f32>(1.0, 0.94 * wide / std.num.max<f32>(taken, 1.0))
+            let (size, wide) = code_size(code, if n.shape == .Short { 36.0 } else { 44.0 }, n.panel - 54.0)
             dots.view.kit.line(mut v, "code", code, dots.view.kit.font(size, dots.view.kit.BOLD), high, p.ink, wide, a.t(2))
-            dots.view.kit.button(mut v, p, "copy", "Скопіювати", .Outline, 15.0, .Fixed { pt: 120.0 }, 44.0, a.t(3), .CopyInvite)
+            dots.view.kit.icon_button(mut v, p, "copy", "Скопіювати запрошення", .Copy, 44.0, a.t(3), .CopyInvite)
         }
         let sheet: u64 = if o.room is .Some(r) { if r.sheet == dots.rules.Sheet.small() { 0 } else if r.sheet == dots.rules.Sheet.large() { 2 } else { 1 } } else { 1 }
         if hosting {

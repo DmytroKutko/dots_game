@@ -168,3 +168,15 @@ test "a code is found in whatever was pasted" {
     assert tidy_code(invitation("https://example.test/", "AB2CD3")) == "AB2CD3"
     assert invitation("", "AB2CD3") == "AB2CD3"
 }
+
+test "a room code is never cut" {
+    for code in ["WWW WWW", "VQX B2X", "R6J X3A", "111 111"] {
+        for most in [36.0f32, 44.0] {
+            for room in [190.0f32, 232.0, 268.0, 300.0] {
+                let (size, wide) = code_size(code, most, room)
+                assert wide <= room && size <= most
+                assert dots.view.kit.fit(code, dots.view.kit.font(size, dots.view.kit.BOLD), wide) == code
+            }
+        }
+    }
+}
