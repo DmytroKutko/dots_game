@@ -10,4 +10,4 @@
 
 **Price.** Early pre-alpha: no compatibility between versions, few ready libraries, small shells in JavaScript and Java remain.
 
-**Revisit** if the sheet cannot run well in a browser or on a phone at the end of stage 1.
+**Revisit** if the sheet cannot run well in a browser or on a phone at the start of stage 2.

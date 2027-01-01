@@ -1,6 +1,6 @@
 # Skill: Supabase backend
 
-Applies from stage 3. The contract is section 7 of the [design](../../docs/specs/2027-01-01-dots-game-design.md).
+Applies from `feature/04-server-rules`. The contract is section 7 of the [design](../../docs/specs/2027-01-01-dots-game-design.md).
 
 * The server decides. A function checks the caller, runs the Blood module and commits in one row-locked database function.
 * No rules in TypeScript or SQL.

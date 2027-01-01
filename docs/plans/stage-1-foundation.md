@@ -1,10 +1,10 @@
-# Stage 1: Foundation. Implementation Plan
+# Stage 1: Foundation and server. Implementation Plan
 
-**Goal:** a repository with working architecture, rules and bot, and one live animated sheet on Windows, in a browser and on an Android phone.
+**Goal:** a repository with working architecture, rules and bot, and a server on which computer players play whole online matches. Clients start in [stage 2](stage-2-client.md).
 
 **Architecture:** layers are packages and the compiler guards their boundaries. Every feature has state, events, a pure reducer, effects and ports; hosts wire layers with `provide`.
 
-**Tech stack:** Blood 0.0.30 (`ui`, `motion`, `ui.web`, `ui.android`), TypeScript on Deno for the server shell, GitHub Actions.
+**Tech stack:** Blood 0.0.30, WebAssembly, TypeScript on Deno for the server shell, Supabase (local in Docker), GitHub Actions.
 
 **Spec:** [`docs/specs/2027-01-01-dots-game-design.md`](../specs/2027-01-01-dots-game-design.md)
 
@@ -20,11 +20,11 @@
 
 ## Review focus
 
-1. Two clicks in one frame: only the first may place a dot.
-2. A move list damaged or out of order on the server: refused with a reason, never a crash.
-3. Window resized or phone rotated during an animation: the sheet stays usable and nothing is lost.
-4. App sent to background on Android and brought back: the match is still there.
-5. Browser without WebGPU: the sheet still draws through Canvas 2D.
+1. A move list damaged or out of order on the server: refused with a reason, never a crash.
+2. The same command sent twice, or two commands at the same moment: exactly one counts.
+3. A move that arrives just before or just after the 60 seconds: the server's clock decides, once.
+4. A player who loses the connection and returns: gets the whole current state.
+5. Somebody who is not in the match: sees nothing and changes nothing.
 
 ---
 
@@ -72,39 +72,44 @@ pub fn agrees(m: dots.rules.Match, seat: u64) -> bool
 
 `work` counts positions, not time, so the package needs no clock and a game is repeatable.
 
-- [ ] Tests: always a legal move; same seed, same match; takes a capture that is one move away; `Medium` closes its own loop when the enemy threatens it (`Hard` too).
-- [ ] Several bots: one `Bot` per seat, each started with its own level. Test: an easy, a medium and a hard bot together with a fourth player finish a match with only legal moves.
-- [ ] Strength: over 40 seeded matches on 16×12 `Hard` beats `Easy` in at least 30. Split by seed ranges and run in parallel.
+- [x] Tests: always a legal move; the same seed gives the same move however the work is cut; takes a ready capture; `Medium` and `Hard` save their dots and never step into an empty loop.
+- [x] Several bots: one `Bot` per seat, each with its own level.
+- [x] Strength, 120 matches on 16×12 with fresh seeds: `Medium` beats `Easy` 107:13, `Hard` beats `Medium` 77:36.
+- [x] Measured on 32×24 in a release build on Windows: `Hard` needs 50 ms per move on average and 105 ms at most, in jobs of up to 1 ms.
 
-## Branch `feature/04-sheet`
+## Branch `feature/04-server-rules`
 
-Packages `dots.match` (pure) and `dots.view`, host `hosts/windows`.
-
-- [ ] `dots.match`: `enum Seat { Human, Bot(dots.bot.Level) }`, two to four seats with at least one human; `State { game, seats, thinking }`, events `Started`, `Placed(u64)`, `BotMoved(u64)`, `Ticked(u64)`, effect `Think(seat)`, `reduce`. Tests: a click during the bot's turn changes nothing; two clicks in one frame place one dot; three bots of different levels move in turn after the human, each with its own level.
-- [ ] `docs/motion.md`: every animation with duration, easing and its calm version.
-- [ ] `dots.view.sheet`: paper, grid, dots, hatching, outlines, last move, target; then drop, ink ring, contour drawing, hatching sweep, hollow pop, "+N". Animation state lives in the view and is fed by `Outcome`.
-- [ ] `hosts/windows`: window, loop, `provide` with `SettingsRepository.File`, and `--render FILE --scene NAME --frame N`.
-- [ ] Approved frames in `packages/view/frames/`; `scripts/check-frames.sh` compares them.
-
-## Branch `feature/05-web`
-
-- [ ] `hosts/web`: Blood entry with `ui.web.Surface`, a JavaScript shell with canvas, resize, fonts, pointer and touch.
-- [ ] Measure in Chrome and with WebGPU switched off. Write the result into `docs/decisions/0005-web-host.md`.
-
-## Branch `feature/06-android`
-
-- [ ] `hosts/android`: `cdylib` for `android-arm64`, Activity with `BloodView`, fonts as assets, Gradle build, saved match on `blood_android_snapshot`.
-- [ ] Two-step placing by touch, pinch and drag.
-- [ ] Measure on the owner's Poco X8 Pro Max over USB. Write the result into `docs/decisions/0006-android-host.md`.
-
-## Branch `feature/07-server-rules`
-
-- [ ] `hosts/server`: export `judge(ptr, len) -> ptr` for WebAssembly. Input: field, players, accepted commands, new command, as JSON. Output: accepted or refusal, next seat, scores, ending.
+- [ ] `hosts/server`: export `judge(ptr, len) -> ptr` for WebAssembly. Input: sheet, players, accepted commands, new command, as JSON. Output: accepted or refusal, next seat, scores, standing, ending.
 - [ ] `supabase/functions/match`: a thin function that loads the module and answers on the local Supabase.
 - [ ] One recorded set of matches gives the same answers in the native build and in WebAssembly. Damaged and reordered lists are refused.
 - [ ] Replay of a full 32×24 match takes less than 100 ms.
+- [ ] CI builds the module and runs the Deno tests.
+
+## Branch `feature/05-accounts`
+
+- [ ] Migration: `profiles` with row-level security. Anonymous sign-in; the same account is reused.
+- [ ] Function that sets and changes the name: unique, tidied by the same rule as `dots.settings.tidy`.
+- [ ] Tests: two accounts cannot take one name; nobody reads or writes another profile's private data.
+
+## Branch `feature/06-matches`
+
+- [ ] Migrations: `rooms`, `room_players`, `matches`, `match_players`, `match_commands`, all with row-level security.
+- [ ] Room by code: create, join, leave, start with 2–4 players. The room closes when the host leaves.
+- [ ] Commands: place, surrender, run out of time, offer to finish and answer it, all committed in one row-locked database function.
+- [ ] Every turn has 60 seconds by the server's clock.
+- [ ] Private Realtime channels for rooms and matches, full state on a gap.
+- [ ] Tests: a repeated `command_id` returns the first result; a stale version, a stranger and a player out of turn are refused; two simultaneous commands leave one accepted.
+
+## Branch `feature/07-lobby`
+
+- [ ] Quick match: starts at once with four players, after 30 seconds with two or three.
+- [ ] Invitations by name, online status, recently met players.
+- [ ] `scripts/play-online.sh`: computer players with separate accounts play whole matches of two, three and four through the real functions and Realtime, with lost connections, repeated and forged commands and a player who runs out of time.
+- [ ] The same script against a hosted project. The owner creates the project and adds its keys.
 
 ## Release `v0.1.0`
 
-- [ ] The owner has placed dots on all three platforms; frame rates and missing effects are written down.
-- [ ] `release/v0.1.0` from `develop`, pull request into `main`, tag and GitHub release with the Windows build and APK.
+- [ ] `play-online.sh` passes locally and on the hosted project, and the owner has seen it run.
+- [ ] `release/v0.1.0` from `develop`, pull request into `main`, tag and GitHub release.
+
+There is nothing to look at on a screen in this release.
