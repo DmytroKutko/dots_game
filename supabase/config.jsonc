@@ -514,6 +514,11 @@
     "rooms": {
       "verify_jwt": true
     },
+    // Quick match, invitations by name, players met before. For signed-in players.
+    "lobby": {
+      "verify_jwt": true,
+      "static_files": ["./functions/_shared/game.wasm"]
+    },
     // Sets the player's name. For signed-in players.
     "profile": {
       "verify_jwt": true,

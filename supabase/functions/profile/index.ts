@@ -1,10 +1,10 @@
 import { withSupabase } from "@supabase/server";
-import { Game } from "../_shared/game.ts";
+import { loadGame } from "../_shared/game.ts";
 import { refuse } from "../_shared/http.ts";
 import { handle } from "./handler.ts";
 import { namesInDatabase } from "./names.ts";
 
-const game = Game.load();
+const game = loadGame();
 
 export default {
   fetch: withSupabase({ auth: "user" }, async (req, ctx) => {

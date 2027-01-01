@@ -1,10 +1,10 @@
 import { assert, assertEquals } from "@std/assert";
-import { Game } from "../_shared/game.ts";
+import { loadGame } from "../_shared/game.ts";
 import { handle } from "./handler.ts";
 import type { Matches } from "./matches.ts";
 import type { Command } from "./verdict.ts";
 
-const game = await Game.load();
+const game = await loadGame();
 const recorded = (await Deno.readTextFile(
   new URL("../../../build/recorded.txt", import.meta.url),
 )).trimEnd().split("\n");
