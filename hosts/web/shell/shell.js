@@ -28,10 +28,16 @@ const WORDS = {
   fr: ['Points', 'Le jeu s’est arrêté à cause d’une erreur. Recharge la page pour continuer.'],
   it: ['Punti', 'Il gioco si è fermato per un errore. Ricarica la pagina per continuare.'],
 }
-const language = navigator.language.slice(0, 2) in WORDS ? navigator.language.slice(0, 2) : 'en'
-document.documentElement.lang = language
-document.title = WORDS[language][0]
-game.setAttribute('aria-label', WORDS[language][0])
+let language
+function speak(tag, title) {
+  language = tag
+  document.documentElement.lang = tag
+  document.title = title
+  game.setAttribute('aria-label', title)
+}
+// Until the game says which language the player has chosen, the page speaks that of the browser.
+const first = navigator.language.slice(0, 2) in WORDS ? navigator.language.slice(0, 2) : 'en'
+speak(first, WORDS[first][0])
 
 function showProblem(error) {
   console.error(error)
@@ -55,7 +61,7 @@ async function start() {
   const inks = { baseInk: canvas('texts').getContext('2d'), overlayInk: canvas('texts-over').getContext('2d') }
 
   let width = 0, height = 0, scale = 0, stopped = false
-  const notes = await openNotes(page)
+  const notes = await openNotes(page, speak)
   const send = (type = 0, mods = 0, a = 0, b = 0) => {
     if (stopped) return null
     try {

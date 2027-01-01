@@ -3,6 +3,7 @@ namespace dots.windows
 
 extern service Net {
     fn post(id: u64, url: [u8], headers: [u8], body: [u8]) -> i32 = "dots_net_post"
+    fn show(address: [u8]) = "dots_open_page"
     fn take(mut words: [u64], mut out: [u8]) -> i32 = "dots_net_take"
 }
 
@@ -37,6 +38,7 @@ fn Device.file(d: dots.windows.Device) -> str { std.path.join_in(std.path.host_f
 /// Gives the game what was kept the last time.
 fn Device.start(d: dots.windows.Device, mut a: dots.view.App) needs { std.sys.Fs } {
     dots.bridge.give(mut a, "place\n${d.server.page}")
+    dots.bridge.give(mut a, "opens")
     if !d.dir.is_empty() { dots.bridge.give(mut a, "kept\n${read(d.file())}") }
 }
 
@@ -45,6 +47,7 @@ fn Device.carry(d: dots.windows.Device, mut a: dots.view.App, window: u64) needs
     for note in move dots.bridge.take(mut a) {
         if note.starts_with("keep\n") { d.keep(note[5..note.len()]) }
         if note.starts_with("ask\n") { d.ask(mut a, note) }
+        if note.starts_with("open\n") { let address = std.bytes.of_str(note[5..note.len()]); Net.show(address.view_of()) }
         if note.starts_with("copy\n") { dots.bridge.give(mut a, if ui.engine.host_clipboard_write(window, note[5..note.len()]) { "copied\n1" } else { "copied\n0" }) }
     }
     let words: [u64; 3] = [0u64; 3]

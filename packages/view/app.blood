@@ -45,10 +45,15 @@ pub struct App {
     pub place: str = ""
     /// For the host to put on the clipboard.
     pub copying: Option<str> = .None
+    /// Whether the host can open a page in a browser, and the page it has to open now.
+    pub can_open: bool = false
+    pub opening: Option<str> = .None
     /// The room of a link that led here, until the player gets there.
     priv calling: str = ""
     /// Where the player was going when the game asked for a name.
     priv after_nick: dots.view.Page = .Menu
+    /// The player has asked to keep the name in the field. Until then the page stays, whatever is in it.
+    priv nick_asked: bool = false
     /// What of the match with the server is already on the sheet.
     priv steps: Vec<dots.online.Step> = []
     priv watched: str = ""
@@ -68,6 +73,9 @@ pub struct App {
     pub blank_sheet: dots.view.sheet.Sheet = dots.view.sheet.Sheet.new()
     priv rng: u64
 }
+
+/// Where the code of the game lives.
+const PROJECT: str = "https://github.com/DmytroKutko/dots_game"
 
 /// How long the last capture may play before the result.
 const LAST_LOOK: f32 = 1.5
@@ -169,6 +177,7 @@ fn App.roll(mut a: dots.view.App) -> u64 {
 /// Leaves for another screen: ink covers this one from the place of the click.
 pub fn App.go(mut a: dots.view.App, to: dots.view.Page) {
     if to == a.page && a.deal.is_none() { return }
+    if to == .Nickname { a.nick_asked = false }
     if (to == .Rules || to == .Settings) && a.page != .Nickname && a.page != .Language { a.back = a.page }
     a.next = .Some(to)
     let away = a.screen.mx < 0.0 || a.screen.my < 0.0
@@ -273,6 +282,7 @@ pub fn App.hear(mut a: dots.view.App, move msg: dots.view.Msg) {
             if to == .Menu && a.page == .Result { a.leave_result() } else if to == .Friends { a.online_to(.Friends) } else { a.go(to) }
         }
         .Back => a.escape()
+        .OpenProject => { a.opening = .Some(PROJECT) }
         .PickSheet(i) => {
             let size = std.num.min<u64>(i, 2)
             if size != a.setup.sheet { a.setup.sheet = size; a.unroll() }
@@ -306,6 +316,7 @@ pub fn App.hear(mut a: dots.view.App, move msg: dots.view.Msg) {
         .KeepNick => {
             a.nick = dots.settings.tidy(a.nick)
             if a.nick.is_empty() || a.online.state.is_busy() && a.online.state.account != .Entering { return }
+            a.nick_asked = true
             if a.nick == a.online.state.name { a.named() } else { a.net(.Named(a.nick.clone())) }
         }
         // The field keeps exactly what was typed: a keyboard loses letters when its text changes under it.
@@ -437,7 +448,7 @@ fn App.follow(mut a: dots.view.App, dt: f32) {
     if a.online.state.live is .Some(m) { a.screen.left = m.left }
     if a.next.is_some() { return }
     let state = a.online.state.account
-    if a.page == .Nickname && state == .Ready && a.online.state.name == a.nick && !a.nick.is_empty() && a.online.state.trouble.is_none() && !a.online.state.is_busy() && a.since > 0.4 { a.named(); return }
+    if a.page == .Nickname && a.nick_asked && state == .Ready && a.online.state.name == a.nick && !a.nick.is_empty() && a.online.state.trouble.is_none() && !a.online.state.is_busy() && a.since > 0.4 { a.named(); return }
     if state == .Nameless && (a.page == .Search || a.page == .Friends || a.page == .Room) { a.after_nick = if a.page == .Search { .Search } else { .Friends }; a.go(.Nickname); return }
     if a.page == .Friends && state == .Ready && !a.calling.is_empty() {
         a.code = std.mem.replace(mut a.calling, "")

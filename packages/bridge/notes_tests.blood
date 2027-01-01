@@ -56,3 +56,14 @@ test "the system says its language and the player's choice is kept" {
     give(mut b, "kept${notes[0][4..notes[0].len()]}")
     assert b.lang() == .It
 }
+
+test "the page of the project opens only when asked" {
+    let a = dots.view.App.new(1)
+    assert !a.can_open
+    give(mut a, "opens")
+    assert a.can_open && take(mut a).len() == 0
+    a.hear(.OpenProject)
+    let notes = take(mut a)
+    assert notes.len() == 1 && notes[0].starts_with("open\nhttps://github.com/")
+    assert take(mut a).len() == 0
+}

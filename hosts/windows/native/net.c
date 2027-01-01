@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winhttp.h>
+#include <shellapi.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,4 +135,15 @@ int32_t dots_net_take(uint64_t *words, size_t count, uint8_t *out, size_t room) 
         release(job);
     }
     return 1;
+}
+
+/* Opens a page in the player's browser. Anything but a web address is refused: the shell would run it. */
+void dots_open_page(const uint8_t *address, size_t size) {
+    char *text = copy(address, size);
+    if (text && strncmp(text, "https://", 8) == 0) {
+        wchar_t *page = wide(text);
+        if (page) ShellExecuteW(NULL, L"open", page, NULL, NULL, SW_SHOWNORMAL);
+        free(page);
+    }
+    free(text);
 }

@@ -76,6 +76,7 @@ fn run() -> u8 needs { ui.WindowHost, Desktop, Net, std.sys.Env, std.sys.Stdio, 
     let looked: f32 = 0.0
     let focused = true
     let dark = a.dark()
+    let title = a.title()
     let open = true
     while open {
         for i in 0..32u64 { events[i] = quiet }
@@ -121,6 +122,10 @@ fn run() -> u8 needs { ui.WindowHost, Desktop, Net, std.sys.Env, std.sys.Stdio, 
         if a.dark() != dark {
             dark = a.dark()
             let _ = window.set_theme(theme(dark))
+        }
+        if a.title() != title {
+            title = a.title()
+            let _ = window.set_title(title)
         }
         a.frame(dt)
         if !scripted { device.carry(mut a, window.host_handle()) }
