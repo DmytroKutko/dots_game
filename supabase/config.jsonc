@@ -206,7 +206,7 @@
     // Allow/disallow new user signups to your project. Existing users can still sign in.
     "enable_signup": true,
     // Allow/disallow anonymous sign-ins to your project.
-    "enable_anonymous_sign_ins": false,
+    "enable_anonymous_sign_ins": true,
     // Allow/disallow testing manual linking of accounts
     "enable_manual_linking": false,
     // Passwords shorter than this value will be rejected as weak. Minimum 6, recommended 8 or more.
@@ -254,7 +254,7 @@
     "email": {
       // Allow/disallow the email provider. When false, users can't sign up or sign in with email.
       // To block new signups only, set enable_signup = false under [auth] instead.
-      "enabled": true,
+      "enabled": false,
       // If enabled, a user will be required to confirm any email change on both the old, and new email
       // addresses. If disabled, only the new email is required to confirm.
       "double_confirm_changes": true,
@@ -507,7 +507,12 @@
     // Judges a command. Callers show the secret key, which is not a JWT; the function checks it itself.
     "match": {
       "verify_jwt": false,
-      "static_files": ["./functions/match/judge.wasm"]
+      "static_files": ["./functions/_shared/game.wasm"]
+    },
+    // Sets the player's name. For signed-in players.
+    "profile": {
+      "verify_jwt": true,
+      "static_files": ["./functions/_shared/game.wasm"]
     }
   }
 }

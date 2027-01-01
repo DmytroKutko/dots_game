@@ -1,8 +1,8 @@
 import { assert, assertEquals } from "@std/assert";
+import { Game } from "../_shared/game.ts";
 import { handle } from "./handler.ts";
-import { Judge } from "./judge.ts";
 
-const judge = await Judge.load();
+const game = await Game.load();
 const recorded = (await Deno.readTextFile(
   new URL("../../../build/recorded.txt", import.meta.url),
 )).trimEnd().split("\n");
@@ -10,7 +10,7 @@ const recorded = (await Deno.readTextFile(
 function post(body: string): Promise<Response> {
   return handle(
     new Request("http://localhost/match", { method: "POST", body }),
-    judge,
+    game,
   );
 }
 
@@ -24,17 +24,17 @@ const first = {
 Deno.test("WebAssembly answers recorded matches exactly like the native build", async () => {
   assert(recorded.length >= 100);
   for (let i = 0; i < recorded.length; i += 2) {
-    assertEquals(await judge.answer(recorded[i]), recorded[i + 1]);
+    assertEquals(await game.call("judge", recorded[i]), recorded[i + 1]);
   }
 });
 
 Deno.test("a whole match on the large sheet is judged in less than 100 ms", async () => {
   const longest = recorded.reduce((a, b) => a.length > b.length ? a : b);
-  await judge.answer(longest);
+  await game.call("judge", longest);
   const times: number[] = [];
   for (let i = 0; i < 9; i++) {
     const from = performance.now();
-    await judge.answer(longest);
+    await game.call("judge", longest);
     times.push(performance.now() - from);
   }
   const median = times.sort((a, b) => a - b)[4];
@@ -79,12 +79,12 @@ Deno.test("nonsense never reaches the judge", async () => {
     assertEquals((await post(body)).status, 400);
   }
   assertEquals((await post(" ".repeat(70_000))).status, 413);
-  const get = await handle(new Request("http://localhost/match"), judge);
+  const get = await handle(new Request("http://localhost/match"), game);
   assertEquals(get.status, 405);
 });
 
 Deno.test("the judge itself answers any text", async () => {
   for (const text of ["", "{", "[]", "\u0000", "крапки", "9".repeat(50_000)]) {
-    assertEquals(JSON.parse(await judge.answer(text)).status, "broken");
+    assertEquals(JSON.parse(await game.call("judge", text)).status, "broken");
   }
 });
