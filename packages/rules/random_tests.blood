@@ -1,0 +1,81 @@
+/// Whole random matches, checked after every move against a second, simpler way to find enclosures.
+namespace dots.rules
+
+@overflow(wrap)
+fn roll(mut state: u64, n: u64) -> u64 {
+    state += 0x9E3779B97F4A7C15u64
+    let z = state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u64
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBu64
+    (z ^ (z >> 31)) % n
+}
+
+/// Loose dots `seat` has gone around, found on a grid twice as fine: dots, middles of lines and
+/// centres of squares are its cells, and water pours in from the edge.
+fn dry_prey(p: Position, seat: u64) -> u64 {
+    let s = p.sheet
+    let fine = Sheet { w: 2 * s.w + 1, h: 2 * s.h + 1 }
+    let shut: Vec<bool> = Vec.filled(fine.points(), false)
+    for at in 0..s.points() {
+        if !p.is_live(seat, at) { continue }
+        shut[fine.at(2 * s.x(at) + 1, 2 * s.y(at) + 1)] = true
+        for d in 0..4u64 {
+            if p.link(seat, at, d) is .Some(to) { shut[fine.at(s.x(at) + s.x(to) + 1, s.y(at) + s.y(to) + 1)] = true }
+        }
+    }
+    let todo: Vec<u64> = [0]
+    let wet: Vec<bool> = Vec.filled(fine.points(), false)
+    wet[0] = true
+    while todo.len() > 0 {
+        let at = todo[todo.len() - 1]
+        todo.truncate(todo.len() - 1)
+        for d in [0u64, 2u64, 4u64, 6u64] {
+            if fine.near(at, d) is .Some(next) { if !shut[next] && !wet[next] { wet[next] = true; todo.push(next) } }
+        }
+    }
+    let n: u64 = 0
+    for at in 0..s.points() { if p.is_prey(seat, at) && !wet[fine.at(2 * s.x(at) + 1, 2 * s.y(at) + 1)] { n += 1 } }
+    n
+}
+
+fn random_match(seed: u64, sheet: Sheet, players: u64) -> Match fails { Refusal } {
+    let state = seed * 1000 + players
+    let m = Match.new(sheet, players)
+    while m.ending.is_none() {
+        let seat = m.turn
+        let free = [at for at in 0..sheet.points() if m.position.is_free(at)]
+        assert free.len() == m.position.free
+        let at = free[roll(mut state, free.len())]
+        let before = m.scores
+        // What the dot should win, judged before the rules resolve anything.
+        let tried = Position { sheet, dots: m.position.dots.clone(), land: m.position.land.clone(), fixed: m.position.fixed.clone(), crossed: m.position.crossed.clone(), free: m.position.free }
+        tried.put(seat, at)
+        let expected = dry_prey(tried, seat)
+        let out = m.apply(seat, .Place(at))?
+        assert m.scores[seat] == before[seat] + expected
+        // Afterwards nobody has anything left to take.
+        for s in 0..players { assert dry_prey(m.position, s) == 0 }
+        for t in out.territories {
+            assert m.territories[t].captured.len() > 0
+            for p in m.territories[t].outline { assert m.position.fixed[p] && m.position.is_live(m.territories[t].seat, p) }
+        }
+    }
+    let captured: u64 = 0
+    for at in 0..sheet.points() { if m.position.is_captured(at) { captured += 1 } }
+    let total: u64 = 0
+    for s in 0..players { total += m.scores[s] }
+    assert total == captured && m.moves.len() <= sheet.points()
+    m
+}
+
+test "random matches of two" (seed: u64) { let _ = random_match(seed, Sheet { w: 10, h: 9 }, 2)? }
+test "random matches of three" (seed: u64) { let _ = random_match(seed, Sheet { w: 10, h: 9 }, 3)? }
+test "random matches of four" (seed: u64) { let _ = random_match(seed, Sheet.small(), 4)? }
+
+test "the same commands give the same match" (seed: u64) {
+    let first = random_match(seed, Sheet.small(), 2)?
+    let second = Match.new(Sheet.small(), 2)
+    for at in first.moves { let _ = second.apply(second.turn, .Place(at))? }
+    assert second.scores == first.scores && second.position.land == first.position.land
+    assert second.winners() == first.winners()
+}
