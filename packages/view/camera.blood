@@ -1,0 +1,275 @@
+/// Zoom, panning, the target under the pointer, and everything that moves with time.
+namespace dots.view.sheet
+
+/// Points per cell at 100 %.
+fn unit(gw: u64, gh: u64, w: f32, h: f32) -> f32 {
+    std.f32.max(1.0, std.f32.min(w / ((gw - 1).to_f32() + 2.0 * MARGIN), h / ((gh - 1).to_f32() + 2.0 * MARGIN)))
+}
+
+/// Keeps the visible window on the sheet; an axis that fits entirely stays centred. `slack`
+/// (cells) lets a pan pull a little past the end.
+fn limit(c: f32, cells: u64, visible: f32, slack: f32) -> f32 {
+    let last = (cells - 1).to_f32()
+    let lo = visible * 0.5 - MARGIN
+    let hi = last + MARGIN - visible * 0.5
+    if lo >= hi { return last * 0.5 }
+    std.f32.clamp(c, lo - slack, hi + slack)
+}
+
+@derive(Copy) pub struct Cam { pub s: f32, pub ox: f32, pub oy: f32 }
+
+/// The transform `draw` uses for a box of `w` by `h` points.
+pub fn Sheet.cam(b: dots.view.sheet.Sheet, g: dots.rules.Match, w: f32, h: f32) -> dots.view.sheet.Cam {
+    let s = unit(g.position.sheet.w, g.position.sheet.h, w, h) * b.zoom
+    let slack = if b.gw == g.position.sheet.w && b.gh == g.position.sheet.h { 80.0 / s } else { 0.0 }
+    Cam { s, ox: w * 0.5 - limit(b.cx, g.position.sheet.w, w / s, slack) * s, oy: h * 0.5 - limit(b.cy, g.position.sheet.h, h / s, slack) * s }
+}
+
+/// The intersection nearest to a point of the box, if the point is on the field.
+pub fn Sheet.hit(b: dots.view.sheet.Sheet, g: dots.rules.Match, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
+    if x < 0.0 || y < 0.0 || x > w || y > h { return .None }
+    let c = b.cam(g, w, h)
+    let fx = (x - c.ox) / c.s
+    let fy = (y - c.oy) / c.s
+    if fx < -0.5 || fy < -0.5 || fx >= g.position.sheet.w.to_f32() - 0.5 || fy >= g.position.sheet.h.to_f32() - 0.5 { return .None }
+    .Some(std.f32.floor(fy + 0.5).to_u64() * g.position.sheet.w + std.f32.floor(fx + 0.5).to_u64())
+}
+
+fn Sheet.box(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, w: f32, h: f32) {
+    b.sync(g)
+    b.vw = w
+    b.vh = h
+}
+
+/// Visible cells along both axes at the current zoom.
+fn Sheet.visible(b: dots.view.sheet.Sheet) -> (f32, f32) {
+    let s = unit(b.gw, b.gh, b.vw, b.vh) * b.zoom
+    (b.vw / s, b.vh / s)
+}
+
+pub fn Sheet.pointer(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, x: f32, y: f32, w: f32, h: f32) {
+    b.box(g, w, h)
+    let far = std.f32.max((x - b.px).abs(), (y - b.py).abs()) > SLOP
+    if b.down && !b.panning && far && b.zoom > 1.001 { b.panning = true }
+    if b.panning {
+        let s = unit(g.position.sheet.w, g.position.sheet.h, w, h) * b.zoom
+        b.cx = rubber(b.pcx - (x - b.px) / s, g.position.sheet.w, w / s, s)
+        b.cy = rubber(b.pcy - (y - b.py) / s, g.position.sheet.h, h / s, s)
+        b.hover = .None
+    } else {
+        b.hover = b.hit(g, x, y, w, h)
+    }
+    let c = b.cam(g, w, h)
+    b.mx = (x - c.ox) / c.s
+    b.my = (y - c.oy) / c.s
+    if !b.inside {
+        b.sx = b.mx
+        b.sy = b.my
+    }
+    b.inside = true
+}
+
+/// Past the limit the sheet follows the hand less and less, up to 70 points.
+fn rubber(c: f32, cells: u64, visible: f32, s: f32) -> f32 {
+    let ok = limit(c, cells, visible, 0.0)
+    if visible >= (cells - 1).to_f32() + 2.0 * MARGIN { return ok }
+    let over = (c - ok) * s
+    ok + 70.0 * over / (70.0 + over.abs()) / s
+}
+
+pub fn Sheet.leave(mut b: dots.view.sheet.Sheet) {
+    b.hover = .None
+    b.inside = false
+    b.down = false
+    b.panning = false
+}
+
+/// Press at a point. Dragging pans when zoomed in; see `release`.
+pub fn Sheet.press(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, x: f32, y: f32, w: f32, h: f32) {
+    b.panning = false
+    b.down = false
+    b.pointer(g, x, y, w, h)
+    b.down = true
+    b.px = x
+    b.py = y
+    b.pcx = b.cx
+    b.pcy = b.cy
+    b.lcx = b.cx
+    b.lcy = b.cy
+    b.vx = 0.0
+    b.vy = 0.0
+    b.pressed = b.hover
+    b.gliding = false
+    // Grabbing the sheet stops a zoom in progress.
+    b.zoom_to = b.zoom
+    b.zooming = false
+}
+
+/// `.Some(index)` when this was a click on an intersection rather than the end of a pan. The point
+/// may still be closed; then the sheet has already started the "not here" shake.
+pub fn Sheet.release(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, x: f32, y: f32, w: f32, h: f32) -> Option<u64> {
+    if !b.down { return .None }
+    b.pointer(g, x, y, w, h)
+    let panned = b.panning
+    b.down = false
+    b.panning = false
+    if panned { return .None }
+    let at = b.hit(g, x, y, w, h)
+    if at.is_none() || at != b.pressed { return .None }
+    if at is .Some(i) { if g.ending.is_none() && !is_open(g, i) { b.deny(i) } }
+    at
+}
+
+/// "Not here": a small cross appears and shakes at `at`; a dot there shakes too.
+pub fn Sheet.deny(mut b: dots.view.sheet.Sheet, at: u64) {
+    b.deny_at = .Some(at)
+    b.deny_t = b.now
+}
+
+/// Smooth zoom about a point.
+pub fn Sheet.wheel(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, x: f32, y: f32, dy: f32, w: f32, h: f32) {
+    b.box(g, w, h)
+    if b.panning { return }
+    b.zoom_about(x, y, std.f32.exp(-0.003 * std.f32.clamp(dy, -150.0, 150.0)))
+}
+
+fn Sheet.zoom_about(mut b: dots.view.sheet.Sheet, x: f32, y: f32, factor: f32) {
+    let (vis_w, vis_h) = b.visible()
+    let s = b.vw / vis_w
+    b.zoom_to = std.f32.clamp(b.zoom_to * factor, 1.0, MAX_ZOOM)
+    b.zooming = true
+    b.gliding = false
+    b.ax = x - b.vw * 0.5
+    b.ay = y - b.vh * 0.5
+    b.fx = b.cx + b.ax / s
+    b.fy = b.cy + b.ay / s
+    b.vx = 0.0
+    b.vy = 0.0
+}
+
+pub fn Sheet.zoom_by(mut b: dots.view.sheet.Sheet, factor: f32) {
+    if b.gw == 0 { return }
+    if b.vw <= 0.0 {
+        // Not drawn or touched yet: any box of the right shape gives the same centred zoom.
+        b.vw = b.gw.to_f32() * 40.0
+        b.vh = b.gh.to_f32() * 40.0
+    }
+    b.zoom_about(b.vw * 0.5, b.vh * 0.5, factor)
+}
+
+pub fn Sheet.zoom_fit(mut b: dots.view.sheet.Sheet) { b.zoom_by(0.01) }
+
+/// Keyboard: move the target intersection. The first press starts at the last dot or the middle.
+pub fn Sheet.nudge(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, dx: i64, dy: i64) {
+    b.sync(g)
+    let from = match b.hover {
+        .Some(i) => i
+        .None => if g.moves.len() > 0 { g.moves[g.moves.len() - 1] } else { g.position.sheet.h / 2 * g.position.sheet.w + g.position.sheet.w / 2 }
+    }
+    let x = std.num.clamp<i64>((from % g.position.sheet.w).to_i64() + dx, 0, g.position.sheet.w.to_i64() - 1)
+    let y = std.num.clamp<i64>((from / g.position.sheet.w).to_i64() + dy, 0, g.position.sheet.h.to_i64() - 1)
+    b.hover = .Some(y.to_u64() * g.position.sheet.w + x.to_u64())
+    b.inside = false
+    // Bring it into view when zoomed in.
+    if b.vw > 0.0 && b.zoom > 1.001 {
+        let (vis_w, vis_h) = b.visible()
+        let rx = std.f32.max(0.0, vis_w * 0.5 - 1.5)
+        let ry = std.f32.max(0.0, vis_h * 0.5 - 1.5)
+        let (cx, cy) = if b.gliding { (b.tcx, b.tcy) } else { (b.cx, b.cy) }
+        b.tcx = limit(std.f32.clamp(cx, x.to_f32() - rx, x.to_f32() + rx), g.position.sheet.w, vis_w, 0.0)
+        b.tcy = limit(std.f32.clamp(cy, y.to_f32() - ry, y.to_f32() + ry), g.position.sheet.h, vis_h, 0.0)
+        b.gliding = !b.zooming
+        b.vx = 0.0
+        b.vy = 0.0
+    }
+}
+
+/// Advances every animation. The box size is remembered from the pointer calls.
+pub fn Sheet.tick(mut b: dots.view.sheet.Sheet, g: dots.rules.Match, dt: f32) {
+    b.sync(g)
+    b.now += dt
+    b.move_camera(dt)
+
+    let target = b.ha
+    let cross: f32 = 0.0
+    let show: f32 = 0.0
+    if b.hover is .Some(i) {
+        if i < g.position.dots.len() {
+            let tx = (i % g.position.sheet.w).to_f32()
+            let ty = (i / g.position.sheet.w).to_f32()
+            // Magnetic: sits on the intersection but leans toward the cursor.
+            if b.inside {
+                tx += std.f32.clamp(b.mx - tx, -0.5, 0.5) * 0.14
+                ty += std.f32.clamp(b.my - ty, -0.5, 0.5) * 0.14
+            }
+            if is_open(g, i) { show = if b.quiet { 0.0 } else { 1.0 } } else if g.position.dots[i] == 0 && g.ending.is_none() { cross = 1.0 }
+            let k = if target < 0.03 && b.na < 0.03 { 1.0 } else { dots.view.motion.follow(20.0, dt) }
+            b.hx += (tx - b.hx) * k
+            b.hy += (ty - b.hy) * k
+        }
+    }
+    b.ha += (show - b.ha) * dots.view.motion.follow(if show > b.ha { 16.0 } else { 24.0 }, dt)
+    b.na += (cross - b.na) * dots.view.motion.follow(18.0, dt)
+
+    // Links reach out from the target's cell and draw back before they move to another one.
+    let aim: Option<u64> = if show > 0.0 { b.hover } else { .None }
+    if b.link < 0.03 { b.link = 0.0; b.link_at = aim; b.link_seat = g.turn }
+    let reach: f32 = if aim.is_some() && aim == b.link_at && b.link_seat == g.turn { 1.0 } else { 0.0 }
+    b.link += (reach - b.link) * dots.view.motion.follow(if reach > 0.0 { 14.0 } else { 30.0 }, dt)
+
+    let near: f32 = if b.inside && !b.panning { 1.0 } else { 0.0 }
+    b.near += (near - b.near) * dots.view.motion.follow(9.0, dt)
+    b.sx += (b.mx - b.sx) * dots.view.motion.follow(14.0, dt)
+    b.sy += (b.my - b.sy) * dots.view.motion.follow(14.0, dt)
+
+    if g.moves.len() > 0 {
+        let last = g.moves[g.moves.len() - 1]
+        b.rx += ((last % g.position.sheet.w).to_f32() - b.rx) * dots.view.motion.follow(11.0, dt)
+        b.ry += ((last / g.position.sheet.w).to_f32() - b.ry) * dots.view.motion.follow(11.0, dt)
+    }
+}
+
+fn Sheet.move_camera(mut b: dots.view.sheet.Sheet, dt: f32) {
+    if dt <= 0.0 || b.vw <= 0.0 { return }
+    if b.zooming {
+        // Equal steps feel equal at every scale, so the approach is on the logarithm.
+        let left = std.f32.ln(b.zoom_to / b.zoom)
+        if left.abs() < 0.001 {
+            b.zoom = b.zoom_to
+            b.zooming = false
+        } else {
+            b.zoom *= std.f32.exp(left * dots.view.motion.follow(13.0, dt))
+        }
+        let (vis_w, vis_h) = b.visible()
+        let s = b.vw / vis_w
+        b.cx = limit(b.fx - b.ax / s, b.gw, vis_w, 0.0)
+        b.cy = limit(b.fy - b.ay / s, b.gh, vis_h, 0.0)
+        return
+    }
+    if b.gliding {
+        let k = dots.view.motion.follow(14.0, dt)
+        b.cx += (b.tcx - b.cx) * k
+        b.cy += (b.tcy - b.cy) * k
+        if (b.tcx - b.cx).abs() + (b.tcy - b.cy).abs() < 0.002 { b.gliding = false }
+        return
+    }
+    let (vis_w, vis_h) = b.visible()
+    if b.panning {
+        let k = dots.view.motion.follow(25.0, dt)
+        b.vx += ((b.cx - b.lcx) / dt - b.vx) * k
+        b.vy += ((b.cy - b.lcy) / dt - b.vy) * k
+        b.lcx = b.cx
+        b.lcy = b.cy
+        return
+    }
+    let slow = std.f32.exp(-4.5 * dt)
+    let back = dots.view.motion.follow(14.0, dt)
+    b.cx += b.vx * dt
+    b.cy += b.vy * dt
+    b.vx *= slow
+    b.vy *= slow
+    let ox = limit(b.cx, b.gw, vis_w, 0.0) - b.cx
+    let oy = limit(b.cy, b.gh, vis_h, 0.0) - b.cy
+    if ox != 0.0 { b.vx *= 1.0 - back; b.cx += ox * back }
+    if oy != 0.0 { b.vy *= 1.0 - back; b.cy += oy * back }
+}

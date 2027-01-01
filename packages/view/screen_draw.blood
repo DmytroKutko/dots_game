@@ -1,0 +1,112 @@
+/// Lays the match screen out: players on top, the sheet, the zoom below.
+namespace dots.view
+
+const SIDE: f32 = 20.0
+const HEADER: f32 = 64.0
+const FOOTER: f32 = 44.0
+const GAP: f32 = 14.0
+const TOP: f32 = 16.0
+const ZOOM: f32 = 202.0
+/// Narrower windows put the button under the sheet, next to the zoom.
+const NARROW: f32 = 760.0
+
+pub fn draw(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>) {
+    let p = s.palette()
+    let w = std.num.max<f32>(s.w - 2.0 * SIDE, 100.0)
+    let h = std.num.max<f32>(s.h - 2.0 * TOP - HEADER - FOOTER - 2.0 * GAP, 100.0)
+    v.stack("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.bg) }) }) { mut v =>
+        v.col("match", ui.Box { h: .Fill, gap: GAP, pad: ui.Insets.xy(SIDE, TOP) }) { mut v =>
+            header(s, mut v, p, w)
+            sheet_box(s, mut v, p, w, h)
+            footer(s, mut v, p, w)
+        }
+        keys(s, mut v, p)
+        dots.view.ink.draw(mut v, s.ink, s.w, s.h)
+    }
+}
+
+fn keys(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let plain = ui.Mods {}
+    v.key(.Char { ch: '+' }, plain, .ZoomIn)
+    v.key(.Char { ch: '+' }, ui.Mods { shift: true }, .ZoomIn)
+    v.key(.Char { ch: '=' }, plain, .ZoomIn)
+    v.key(.Char { ch: '-' }, plain, .ZoomOut)
+    v.key(.Char { ch: '0' }, plain, .ZoomFit)
+    if s.is_over() { return }
+    v.key(.Left, plain, .Nudge { dx: -1, dy: 0 })
+    v.key(.Right, plain, .Nudge { dx: 1, dy: 0 })
+    v.key(.Up, plain, .Nudge { dx: 0, dy: -1 })
+    v.key(.Down, plain, .Nudge { dx: 0, dy: 1 })
+    // Enter and Space belong to a button while the keyboard focus is on one.
+    let focus = p.touch.focus.id
+    if focus.is_none() || focus == v.scope_id().child("match").child("sheet") {
+        v.key(.Enter, plain, .PlaceTarget)
+        v.key(.Space, plain, .PlaceTarget)
+    }
+}
+
+fn header(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, w: f32) {
+    let seats: Vec<dots.view.kit.Seat> = []
+    for i in 0..s.play.game.players {
+        seats.push(dots.view.kit.Seat { name: s.play.names[i].clone(), sub: status(s.play.game, i), score: s.shown[i], pen: s.play.pens[i], least: 62.0 })
+    }
+    let narrow = s.w < NARROW
+    let room = if narrow { w } else { w - MAIN_W - 20.0 }
+    v.row("header", ui.Box { h: .Fixed { pt: HEADER }, justify: .SpaceBetween, align: .Center }) { mut v =>
+        dots.view.kit.players(mut v, p, "players", seats.view_of(), s.leader(), room, if s.calm { 0.0 } else { s.now }, s.t(0))
+        if !narrow { main_button(s, mut v, p, 48.0) }
+    }
+}
+
+const MAIN_W: f32 = 186.0
+
+/// Finishing takes two clicks, because a stray one would end the match for everybody.
+fn main_button(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, h: f32) {
+    let label = if s.is_over() { "Реванш" } else if s.sure > 0.0 { "Точно завершити?" } else { "Завершити" }
+    dots.view.kit.button(mut v, p, "main", label, .Primary, 16.0, .Fixed { pt: MAIN_W }, h, s.t(1), if s.is_over() { .Again } else { .Finish })
+}
+
+fn sheet_box(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, w: f32, h: f32) {
+    let id = v.scope_id().child("sheet")
+    v.stack("sheet", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(p.paper), radius: 8.0, clip_children: true }) }) { mut v =>
+        // The keyboard target is on the sheet itself, so a focus ring around it would only distract.
+        v.spacer_styled("noring", .Fixed { pt: 1.0 }, .Fixed { pt: 1.0 }, v.style(ui.Style { opacity: 0.0, focus_for: id }))
+        dots.view.sheet.draw(mut v, "paper", s.sheet, s.play.game, s.play.pens, dots.view.sheet.Show { live: !s.is_over(), calm: s.calm }, w, h)
+    }
+    v.describe_label("Ігровий листок")
+    v.on_input { move e => reply(move e, w, h) }
+}
+
+fn reply(move e: ui.InputEvent, w: f32, h: f32) -> ui.Reply<dots.view.Msg> {
+    let x = e.x
+    let y = e.y
+    match e.kind {
+        .Move => .Send(.SheetMove { x, y, w, h })
+        .Down { button, .. } => if button == .Left { .Send(.SheetDown { x, y, w, h }) } else { .Pass }
+        .Up { button } => if button == .Left { .Send(.SheetUp { x, y, w, h }) } else { .Pass }
+        .Wheel { dy, .. } => .Send(.SheetWheel { x, y, dy, w, h })
+        .Leave | .Cancel => .Send(.SheetLeave)
+        _ => .Pass
+    }
+}
+
+fn footer(s: dots.view.Screen, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, w: f32) {
+    let narrow = s.w < NARROW
+    let room = w - ZOOM - 14.0
+    v.row("footer", ui.Box { h: .Fixed { pt: FOOTER }, gap: 14.0, align: .Center }) { mut v =>
+        if narrow {
+            v.row("left", ui.Box { w: .Fixed { pt: std.num.max<f32>(room, MAIN_W) } }) { mut v => main_button(s, mut v, p, FOOTER) }
+        } else {
+            let font = dots.view.kit.font(16.0, dots.view.kit.REG)
+            let about = dots.view.kit.fit(summary(s.play.game), font, room)
+            v.text_box("about", about, .Fixed { pt: room }, .Fixed { pt: FOOTER }, v.style(ui.Style { font, color: .Some(p.ink), text_trim: .Cap, opacity: s.t(2) }))
+        }
+        v.row("zoom", ui.Box { w: .Fixed { pt: ZOOM }, gap: 6.0, align: .Center }) { mut v =>
+            dots.view.kit.icon_button(mut v, p, "out", "Віддалити", .Minus, 44.0, s.t(3), .ZoomOut)
+            let percent = "${std.f32.round(s.sheet.zoom * 100.0).to_u64()}%"
+            v.text_box("percent", percent, .Fixed { pt: 52.0 }, .Fixed { pt: 44.0 }, v.style(ui.Style { font: ui.Font.aligned(16.0, dots.view.kit.SEMI, .Center), color: .Some(p.ink), text_trim: .Cap, opacity: s.t(4) }))
+            dots.view.kit.icon_button(mut v, p, "in", "Наблизити", .Plus, 44.0, s.t(4), .ZoomIn)
+            dots.view.kit.icon_button(mut v, p, "fit", "Показати весь листок", .Expand, 44.0, s.t(5), .ZoomFit)
+        }
+    }
+}

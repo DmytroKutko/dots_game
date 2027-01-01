@@ -1,0 +1,277 @@
+/// Buttons, with every change of state animated.
+namespace dots.view.kit
+
+/// Where the pointer is (or was last) inside one control, and the control's size.
+@derive(Copy) pub struct Spot { pub id: ui.Id = ui.Id.none(), pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
+/// What `draw` cannot ask the toolkit itself: which control is pressed, which has the keyboard
+/// focus, and where the pointer entered. Keep one in the app, call `follow` once per frame before
+/// the scene is drawn, and hand it over in `Palette.touch`. Without it controls still work, but
+/// have no press squash, and the toolkit's plain focus ring replaces the drawn one.
+pub struct Touch {
+    pub wired: bool = false
+    pub press: ui.Id = ui.Id.none()
+    pub hover: dots.view.kit.Spot = Spot {}
+    /// The control the pointer left last: its ink still runs back to where the pointer left.
+    pub last: dots.view.kit.Spot = Spot {}
+    pub focus: dots.view.kit.Spot = Spot {}
+}
+
+/// Size of a control as laid out, without its hover and press scale.
+fn size_of(w: ui.Scene<dots.view.Msg>, id: ui.Id) -> ui.Size {
+    if w.slab.v.decl.find(id) is .Some(node) {
+        let i = node.to_u64()
+        if i < w.slab.laid.target.len() { return ui.Size.new(w.slab.laid.target[i].w, w.slab.laid.target[i].h) }
+    }
+    ui.Size.new(0.0, 0.0)
+}
+
+pub fn Touch.follow(mut t: dots.view.kit.Touch, w: ui.Scene<dots.view.Msg>) {
+    t.wired = true
+    t.press = w.pressed()
+    let over = w.hovered()
+    if over != t.hover.id {
+        if !t.hover.id.is_none() { t.last = t.hover }
+        t.hover = Spot { id: over }
+    }
+    if w.rect_of(over) is .Some(r) {
+        let s = size_of(w, over)
+        t.hover = Spot { id: over, x: w.eph.pointer_x - r.x, y: w.eph.pointer_y - r.y, w: s.w, h: s.h }
+    }
+    let f = w.focused()
+    if w.slab.shown.focus_visible && !f.is_none() {
+        let s = size_of(w, f)
+        t.focus = Spot { id: f, x: 0.0, y: s.h * 0.5, w: s.w, h: s.h }
+    } else { t.focus = Spot {} }
+}
+
+/// The pointer inside control `id`, or its left edge when it was never there.
+fn Touch.spot(t: dots.view.kit.Touch, id: ui.Id) -> dots.view.kit.Spot {
+    if t.hover.id == id { t.hover } else if t.last.id == id { t.last } else if t.focus.id == id { t.focus } else { Spot { id, w: 400.0, h: 60.0 } }
+}
+
+@derive(Copy, Eq) pub enum Kind { Primary, Outline, Ghost }
+
+@derive(Copy, Eq) pub enum Icon { Back, Arrow, Sliders, Minus, Plus, Expand, Human, Bot, Check }
+
+const HOVER: motion.Token = motion.Token { enter: motion.Spring { duration: 0.34, bounce: 0.0 }, exit: motion.Spring { duration: 0.3, bounce: 0.0 } }
+
+/// Down fast, back with a little life.
+const PRESS: motion.Token = motion.Token { enter: motion.Spring { duration: 0.12, bounce: 0.0 }, exit: motion.Spring { duration: 0.42, bounce: 0.45 } }
+
+const PI: f32 = 3.1415927
+
+const RISE: f32 = 14.0
+
+fn clamp01(x: f32) -> f32 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+fn mix(a: ui.Color, b: ui.Color, t: f32) -> ui.Color { ui.Color.mix_srgb(a, b, clamp01(t)) }
+
+fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+fn round(width: f32, ink: ui.Color) -> ui.canvas.StrokeStyle { ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND } }
+
+/// A round dot of radius `r`.
+pub fn dot(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color) {
+    if r > 0.0 { c.line(pt(x, y), pt(x + 0.01, y), round(r * 2.0, ink)) }
+}
+
+/// Rounded rectangle outline, drawn on from its top left corner up to `upto` (0..1) of its length.
+fn outline(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, r: f32, st: ui.canvas.StrokeStyle, upto: f32) {
+    let q = PI * 0.5
+    let a = w - 2.0 * r
+    let b = h - 2.0 * r
+    let total = 2.0 * (a + b) + 4.0 * q * r
+    let left = total * clamp01(upto)
+    for i in 0..8u64 {
+        let len = if i % 2 == 1 { q * r } else if i % 4 == 0 { a } else { b }
+        if left <= 0.0 || len <= 0.0 { continue }
+        let part = st.sliced(0.0, clamp01(left / len))
+        match i {
+            0 => c.line(pt(x + r, y), pt(x + w - r, y), part)
+            1 => c.arc(pt(x + w - r, y + r), r, 0.0 - q, 0.0, part)
+            2 => c.line(pt(x + w, y + r), pt(x + w, y + h - r), part)
+            3 => c.arc(pt(x + w - r, y + h - r), r, 0.0, q, part)
+            4 => c.line(pt(x + w - r, y + h), pt(x + r, y + h), part)
+            5 => c.arc(pt(x + r, y + h - r), r, q, PI, part)
+            6 => c.line(pt(x, y + h - r), pt(x, y + r), part)
+            _ => c.arc(pt(x + r, y + r), r, PI, PI + q, part)
+        }
+        left -= len
+    }
+}
+
+/// Maps the 24 by 24 grid of the design's icons onto a canvas.
+@derive(Copy) struct Grid { x: f32, y: f32, s: f32 }
+
+fn Grid.at(g: dots.view.kit.Grid, gx: f32, gy: f32) -> ui.canvas.Pt { pt(g.x + (gx - 12.0) * g.s, g.y + (gy - 12.0) * g.s) }
+
+/// An icon centred at `x`,`y`; `size` is the side of the design's 24 grid (22 pt there).
+/// `hot` 0..1 plays its small hover gesture.
+pub fn icon(mut c: ui.canvas.Ctx, which: dots.view.kit.Icon, x: f32, y: f32, size: f32, ink: ui.Color, hot: f32) {
+    let s = size / 24.0
+    let st = round(2.2 * s, ink)
+    let g = Grid { x, y, s }
+    match which {
+        .Back => {
+            let d = 0.0 - 2.5 * hot
+            c.line(g.at(14.0 + d, 5.0), g.at(7.0 + d, 12.0), st)
+            c.line(g.at(7.0 + d, 12.0), g.at(14.0 + d, 19.0), st)
+        }
+        .Arrow => {
+            let d = 3.0 * hot
+            c.line(g.at(5.0, 12.0), g.at(19.0 + d, 12.0), st)
+            c.line(g.at(13.0 + d, 6.0), g.at(19.0 + d, 12.0), st)
+            c.line(g.at(19.0 + d, 12.0), g.at(13.0 + d, 18.0), st)
+        }
+        .Sliders => {
+            let a = 15.5 - 6.0 * hot
+            let b = 9.5 + 6.0 * hot
+            c.line(g.at(4.0, 8.0), g.at(a - 2.5, 8.0), st)
+            c.line(g.at(a + 2.5, 8.0), g.at(20.0, 8.0), st)
+            c.line(g.at(4.0, 16.0), g.at(b - 2.5, 16.0), st)
+            c.line(g.at(b + 2.5, 16.0), g.at(20.0, 16.0), st)
+            c.arc(g.at(a, 8.0), 2.5 * s, 0.0, 2.0 * PI, st)
+            c.arc(g.at(b, 16.0), 2.5 * s, 0.0, 2.0 * PI, st)
+        }
+        .Minus => {
+            let d = 1.5 * hot
+            c.line(g.at(6.0 - d, 12.0), g.at(18.0 + d, 12.0), st)
+        }
+        .Plus => {
+            // A quarter turn.
+            let o = pt(x, y)
+            let a = hot * PI * 0.5
+            c.line(g.at(6.0, 12.0).rotate(o, a), g.at(18.0, 12.0).rotate(o, a), st)
+            c.line(g.at(12.0, 6.0).rotate(o, a), g.at(12.0, 18.0).rotate(o, a), st)
+        }
+        .Expand => {
+            let d = 1.8 * hot
+            for i in 0..4u64 {
+                let fx: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+                let fy: f32 = if i < 2 { 1.0 } else { -1.0 }
+                let cx = 12.0 - (8.0 + d) * fx
+                let cy = 12.0 - (8.0 + d) * fy
+                c.line(g.at(cx + 5.0 * fx, cy), g.at(cx, cy), st)
+                c.line(g.at(cx, cy), g.at(cx, cy + 5.0 * fy), st)
+            }
+        }
+        .Human => {
+            c.arc(g.at(12.0, 8.0 - 1.2 * hot), 3.8 * s, 0.0, 2.0 * PI, st)
+            c.arc(g.at(12.0, 20.5), 7.0 * s, PI, 2.0 * PI, st)
+        }
+        .Bot => {
+            let up = 1.2 * hot
+            outline(mut c, x - 7.5 * s, y - 3.0 * s, 15.0 * s, 11.0 * s, 3.0 * s, st, 1.0)
+            c.line(g.at(12.0, 9.0), g.at(12.0, 5.5 - up), st)
+            dot(mut c, x, y - (7.7 + up) * s, 1.7 * s, ink)
+            dot(mut c, x - 3.0 * s, y + 2.3 * s, 1.5 * s, ink)
+            dot(mut c, x + 3.0 * s, y + 2.3 * s, 1.5 * s, ink)
+        }
+        .Check => {
+            let d = 1.5 * hot
+            c.line(g.at(5.0, 12.5), g.at(10.0, 17.5), st)
+            c.line(g.at(10.0, 17.5), g.at(19.5 + d, 7.0 - d), st)
+        }
+    }
+}
+
+/// How a control feels right now; every number is a spring.
+@derive(Copy) struct Feel { hot: f32, press: f32, focus: f32, spot: dots.view.kit.Spot }
+
+fn feel(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str) -> dots.view.kit.Feel {
+    let id = v.scope_id().child(key)
+    let focused = p.touch.focus.id == id
+    let on = v.is_hovered(id) || focused
+    Feel {
+        hot: clamp01(v.spring("${key}~hot", if on { 1.0 } else { 0.0 }, HOVER))
+        press: v.spring("${key}~press", if p.touch.press == id { 1.0 } else { 0.0 }, PRESS)
+        focus: clamp01(v.spring("${key}~focus", if focused { 1.0 } else { 0.0 }, HOVER))
+        spot: p.touch.spot(id)
+    }
+}
+
+/// Canvas of any width in a box one point wide, so that it never affects the layout around it.
+fn ink(mut v: ui.View<dots.view.Msg>, key: str, h: f32, paint: |mut ui.canvas.Ctx| -> ()) {
+    v.stack(key, ui.Box.fixed(1.0, h)) { mut v =>
+        v.decorative()
+        v.canvas("c", ui.Size.new(1.0, h)) { mut c, _t => paint(mut c) }
+    }
+}
+
+/// The body of every control: entrance, lift, squash and focus ring around a clipped face.
+/// The control's id is `key` in the caller's scope. Attach `on_click` right after it.
+fn control(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, label: str, w: ui.Sizing, h: f32, t: f32, f: dots.view.kit.Feel, lift: f32, edge: f32, face: ui.Style, body: |mut ui.View<dots.view.Msg>| -> ()) {
+    let id = v.scope_id().child(key)
+    let outer = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), opacity: clamp01(t), scale: 1.0 + lift * f.hot - 0.045 * f.press
+        pad: ui.Insets { left: 0.0, top: RISE * (1.0 - clamp01(t)), right: 0.0, bottom: 0.0 }
+    })
+    v.stack(key, ui.Box { w, h: .Fixed { pt: h }, style: outer }) { mut v =>
+        if p.touch.wired {
+            // Takes the toolkit's focus ring out of sight; ours is drawn instead.
+            v.spacer_styled("noring", .Fixed { pt: 1.0 }, .Fixed { pt: 1.0 }, v.style(ui.Style { opacity: 0.0, focus_for: id }))
+        }
+        let shown = if p.touch.wired { face } else { ui.Style { focus_for: id, ..face } }
+        v.stack("face", ui.Box { h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true, ..shown }) }) { mut v =>
+            v.decorative()
+            body(mut v)
+            if edge > 0.0 {
+                // Over the ink, so that no seam shows between them.
+                v.rect("edge", ui.Box { h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: face.radius, border_w: edge, border: .Some(p.ink) }) })
+            }
+        }
+        if f.focus > 0.01 && f.spot.w > 0.0 {
+            ink(mut v, "ring", h) { mut c =>
+                outline(mut c, -4.5, -4.5, f.spot.w + 9.0, h + 9.0, face.radius + 4.5, round(3.0, p.ink), f.focus)
+            }
+        }
+    }
+    v.describe_label(label)
+}
+
+/// Ink running out from the pointer until it covers the whole face.
+fn flood(mut v: ui.View<dots.view.Msg>, f: dots.view.kit.Feel, h: f32, color: ui.Color) {
+    if f.hot < 0.004 { return }
+    let s = f.spot
+    let dx = std.num.max<f32>(s.x, s.w - s.x)
+    let dy = std.num.max<f32>(s.y, h - s.y)
+    let far = std.f32.sqrt(dx * dx + dy * dy) + 4.0
+    ink(mut v, "flood", h) { mut c => dot(mut c, s.x, s.y, far * f.hot, color) }
+}
+
+/// Fill, border and contents colours of a button kind.
+struct Look { face: ui.Style, edge: f32, flood: ui.Color, color: ui.Color }
+
+fn look(p: dots.view.kit.Palette, kind: dots.view.kit.Kind, hot: f32) -> dots.view.kit.Look {
+    let plain = ui.Style { radius: 10.0, bg: .Some(ui.Color.clear()) }
+    match kind {
+        .Primary => Look { face: ui.Style { bg: .Some(p.ink), ..plain }, edge: 0.0, flood: mix(p.ink, p.on_ink, 0.17), color: p.on_ink }
+        .Outline => Look { face: plain, edge: 2.0, flood: p.ink, color: mix(p.ink, p.on_ink, hot * 1.5 - 0.25) }
+        .Ghost => Look { face: plain, edge: 0.0, flood: p.ink.with_alpha(0.12), color: p.ink }
+    }
+}
+
+/// `t` is the entrance progress 0..1 (see `motion.stagger`), `h` the height.
+pub fn button(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, label: str, kind: dots.view.kit.Kind, size: f32, w: ui.Sizing, h: f32, t: f32, move msg: dots.view.Msg) {
+    let f = feel(mut v, p, key)
+    let l = look(p, kind, f.hot)
+    control(mut v, p, key, label, w, h, t, f, 0.018, l.edge, l.face) { mut v =>
+        flood(mut v, f, h, l.flood)
+        v.text_box("label", label, .Fill, .Fixed { pt: h }, v.style(ui.Style { font: centred(size, SEMI), color: .Some(l.color), text_trim: .Cap }))
+    }
+    v.on_click(move msg)
+}
+
+/// Square button, `size` is its side (48 in the design, 44 for zoom).
+pub fn icon_button(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, label: str, icon: dots.view.kit.Icon, size: f32, t: f32, move msg: dots.view.Msg) {
+    let f = feel(mut v, p, key)
+    let l = look(p, .Outline, f.hot)
+    control(mut v, p, key, label, .Fixed { pt: size }, size, t, f, 0.05, l.edge, l.face) { mut v =>
+        flood(mut v, f, size, l.flood)
+        ink(mut v, "icon", size) { mut c => dots.view.kit.icon(mut c, icon, size * 0.5, size * 0.5, 22.0, l.color, f.hot) }
+    }
+    v.on_click(move msg)
+}

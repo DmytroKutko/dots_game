@@ -1,0 +1,18 @@
+/// Easing and time helpers of every animation.
+namespace dots.view.motion
+
+pub fn clamp01(t: f32) -> f32 { if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t } }
+
+pub fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+pub fn ease_out(t: f32) -> f32 { let u = 1.0 - clamp01(t); 1.0 - u * u * u }
+
+pub fn ease_in_out(t: f32) -> f32 { let x = clamp01(t); x * x * (3.0 - 2.0 * x) }
+
+pub fn ease_back(t: f32) -> f32 { let u = clamp01(t) - 1.0; 1.0 + 2.70158 * u * u * u + 1.70158 * u * u }
+
+/// Entrance progress 0..1 of the i-th element of a screen opened `t` seconds ago.
+pub fn stagger(t: f32, i: u64) -> f32 { ease_out((t - 0.06 * i.to_f32()) / 0.45) }
+
+/// Frame-rate independent approach factor.
+pub fn follow(rate: f32, dt: f32) -> f32 { 1.0 - std.f32.exp(0.0 - rate * dt) }

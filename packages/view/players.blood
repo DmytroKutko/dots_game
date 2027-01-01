@@ -1,0 +1,208 @@
+/// Who plays: name, pen and rolling score of every seat.
+namespace dots.view.kit
+
+/// Edges of a sliding pill. The edge ahead is quicker than the one behind, so the pill stretches.
+const LEFT_EDGE: motion.Token = motion.Token { enter: motion.Spring { duration: 0.46, bounce: 0.18 }, exit: motion.Spring { duration: 0.26, bounce: 0.12 } }
+
+const RIGHT_EDGE: motion.Token = motion.Token { enter: motion.Spring { duration: 0.26, bounce: 0.12 }, exit: motion.Spring { duration: 0.46, bounce: 0.18 } }
+
+/// Control points of the design's hand-drawn dot on its 24 by 24 grid. The curve passes through the
+/// middle between neighbours, so it stays smooth whatever moves them.
+const BLOB: [(f32, f32); 8] = [(21.8, 12.0), (19.6, 19.6), (12.0, 22.9), (4.8, 19.2), (1.3, 12.0), (5.0, 5.0), (12.0, 1.9), (19.3, 4.7)]
+
+/// The design's hand-drawn dot, `size` is the side of its 24 grid. `now` makes it breathe.
+pub fn blob(mut c: ui.canvas.Ctx, x: f32, y: f32, size: f32, ink: ui.Color, now: f32) {
+    if size <= 0.0 { return }
+    let s = size / 24.0
+    // The contour is stroked inside its edge, a dot fills the middle: everything stays antialiased.
+    let wide: f32 = 6.0
+    let p: [ui.canvas.Pt; 8] = [pt(0.0, 0.0); 8]
+    for i in 0..8u64 {
+        let (bx, by) = BLOB[i]
+        let dx = bx - 12.0
+        let dy = by - 12.0
+        let far = std.f32.sqrt(dx * dx + dy * dy)
+        let wave = std.f32.sin(now * 1.7 + i.to_f32() * 2.4) * 0.45
+        let k = (far - wide * 0.5 + wave) / far * s
+        p[i] = pt(x + dx * k, y + dy * k)
+    }
+    dot(mut c, x, y, 6.6 * s, ink)
+    for i in 0..8u64 {
+        let a = p[(i + 7) % 8].mid(p[i])
+        let b = p[i].mid(p[(i + 1) % 8])
+        c.quad_bezier(a, p[i], b, round(wide * s, ink))
+    }
+}
+
+/// Size of a pen marker while its row fades in: it pops up once the row is mostly opaque, because
+/// its overlapping strokes would show through each other before that.
+fn pop(t: f32) -> f32 { dots.view.motion.ease_back((clamp01(t) - 0.75) / 0.25) }
+
+const DIGITS: [str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+
+/// One digit wheel: shows `now` leaving upwards by `part`, `next` arriving. 10 is a blank.
+@derive(Copy) struct Wheel { now: u64, next: u64, part: f32 }
+
+/// The wheel of decimal place `k` for a value between two whole numbers.
+fn wheel(value: f32, k: u64) -> dots.view.kit.Wheel {
+    let x = if value > 0.0 { std.num.min<f32>(value, 99999.0) } else { 0.0 }
+    let n = std.f32.floor(x + 0.001).to_u64()
+    let frac = clamp01(x - n.to_f32())
+    let unit: u64 = 1
+    for _ in 0..k { unit = unit * 10 }
+    let blank = k > 0 && n < unit
+    let now = if blank { 10 } else { n / unit % 10 }
+    // A wheel turns only while everything to its right passes from nines to zeros.
+    if frac > 0.001 && n % unit == unit - 1 { Wheel { now, next: (n + 1) / unit % 10, part: frac } } else { Wheel { now, next: now, part: 0.0 } }
+}
+
+fn wheel_w(w: dots.view.kit.Wheel, f: ui.Font) -> f32 {
+    let a = if w.now < 10 { measure(DIGITS[w.now], f) } else { 0.0 }
+    let b = if w.next < 10 { measure(DIGITS[w.next], f) } else { 0.0 }
+    // A new leading digit gets its room early, before it rolls into sight.
+    lerp(a, b, if w.now < 10 { w.part } else { clamp01(w.part * 2.5) })
+}
+
+/// Width `number` takes.
+pub fn number_w(value: f32, size: f32, face: u8) -> f32 {
+    let f = centred(size, face)
+    let sum: f32 = 0.0
+    for k in 0..5u64 { sum += wheel_w(wheel(value, k), f) }
+    sum
+}
+
+/// A score whose digits roll while `value` moves between whole numbers.
+pub fn number(mut v: ui.View<dots.view.Msg>, key: str, value: f32, size: f32, face: u8, color: ui.Color) {
+    let f = centred(size, face)
+    let h = std.f32.ceil(size * 1.3)
+    // Digits follow each other closely, so one is always readable.
+    let step = size * 0.95
+    let total = number_w(value, size, face)
+    v.row(key, ui.Box.fixed(total, h)) { mut v =>
+        v.decorative()
+        let st = v.style(ui.Style { font: f, color: .Some(color), text_trim: .Cap })
+        for i in 0..5u64 {
+            let k = 4 - i
+            let w = wheel(value, k)
+            let wide = wheel_w(w, f)
+            if wide <= 0.0 { continue }
+            v.stack_ix(k, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: w.part > 0.0 }) }) { mut v =>
+                if w.now < 10 {
+                    v.text_box("now", DIGITS[w.now], .Fixed { pt: std.num.max<f32>(wide, measure(DIGITS[w.now], f) + 1.0) }, .Fixed { pt: h }, st)
+                    if w.part > 0.0 { let _ = v.slide_text(0.0, 0.0 - w.part * step, 3.0) }
+                }
+                if w.part > 0.0 && w.next < 10 {
+                    v.text_box("next", DIGITS[w.next], .Fixed { pt: std.num.max<f32>(wide, measure(DIGITS[w.next], f) + 1.0) }, .Fixed { pt: h }, st)
+                    let _ = v.slide_text(0.0, (1.0 - w.part) * step, 3.0)
+                }
+            }
+        }
+    }
+    v.describe_label("${std.f32.round(std.num.max<f32>(value, 0.0)).to_u64()}")
+}
+
+/// One player pill. `score` may be fractional while it rolls. `out`: resigned, drawn faded.
+pub struct Seat { pub name: str, pub sub: str, pub score: f32, pub pen: u64, pub out: bool = false, pub least: f32 = 0.0 }
+
+/// Height of `players`.
+pub const PLAYERS_H: f32 = 64.0
+
+/// Player pills in a row; the filled background glides to seat `on`. Never wider than `max_w`:
+/// long names are shortened first. `now` moves the markers; pass a constant for calm effects.
+pub fn players(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, seats: [dots.view.kit.Seat], on: u64, max_w: f32, now: f32, t: f32) {
+    let n = seats.len
+    if n == 0 { return }
+    let count = n.to_f32()
+    let name_f = font(17.0, SEMI)
+    let sub_f = font(14.0, REG)
+    let between: f32 = 8.0
+    // Natural widths first; when they do not fit, tighter padding and a shared limit for names.
+    let words: [f32; 4] = [0.0; 4]
+    let scores: [f32; 4] = [0.0; 4]
+    let sum: f32 = 0.0
+    let m = std.num.min<u64>(n, 4)
+    for i in 0..m {
+        words[i] = std.f32.ceil(std.num.max<f32>(measure(seats[i].name, name_f), std.num.max<f32>(seats[i].least, measure(seats[i].sub, sub_f))))
+        scores[i] = number_w(seats[i].score, 32.0, BOLD)
+        sum += words[i] + scores[i]
+    }
+    let tight = sum + (16.0 * 2.0 + 22.0 + 12.0 * 2.0) * count + between * (count - 1.0) > max_w
+    let pad: f32 = if tight { 10.0 } else { 16.0 }
+    let gap: f32 = if tight { 8.0 } else { 12.0 }
+    let fixed = pad * 2.0 + 22.0 + gap * 2.0
+    let limit: f32 = 10000.0
+    if tight {
+        let room = max_w - fixed * count - between * (count - 1.0)
+        for i in 0..m { room -= scores[i] }
+        limit = share(words, m, std.num.max<f32>(room, 24.0 * count))
+    }
+    let x: [f32; 5] = [0.0; 5]
+    for i in 0..m {
+        words[i] = std.num.min<f32>(words[i], limit)
+        x[i + 1] = x[i] + fixed + words[i] + scores[i] + between
+    }
+    let total = x[m] - between
+    let a = std.num.min<u64>(on, m - 1)
+    let left = v.spring("${key}~left", x[a], LEFT_EDGE)
+    let right = std.num.max<f32>(left + 24.0, v.spring("${key}~right", x[a + 1] - between, RIGHT_EDGE))
+    let outer = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: RISE * (1.0 - clamp01(t)), right: 0.0, bottom: 0.0 }, opacity: clamp01(t) })
+    v.stack(key, ui.Box { w: .Fixed { pt: total }, h: .Fixed { pt: PLAYERS_H }, style: outer }) { mut v =>
+        v.row("glide", ui.Box.fixed(total, PLAYERS_H)) { mut v =>
+            v.decorative()
+            v.spacer("before", .Fixed { pt: std.num.max<f32>(left, 0.0) }, .Fixed { pt: 1.0 })
+            v.rect("pill", ui.Box { w: .Fixed { pt: right - left }, h: .Fixed { pt: PLAYERS_H }, style: v.style(ui.Style { bg: .Some(p.ink), radius: 10.0 }) })
+        }
+        v.row("seats", ui.Box { w: .Fixed { pt: total }, h: .Fixed { pt: PLAYERS_H }, gap: between }) { mut v =>
+            for i in 0..m {
+                let wide = x[i + 1] - x[i] - between
+                let cover = covered(left, right, x[i], x[i] + wide)
+                let words_x = x[i] + pad + 22.0 + gap
+                let words_on = covered(left, right, words_x, words_x + words[i])
+                let score_x = words_x + words[i] + gap
+                let score_on = covered(left, right, score_x, score_x + scores[i])
+                let s = seats[i]
+                let fade: f32 = if s.out { 0.55 } else { 0.0 }
+                let color = mix(mix(p.ink, p.on_ink, words_on), p.bg, fade)
+                let name = fit(s.name, name_f, words[i] + 0.5)
+                let sub = fit(s.sub, sub_f, words[i] + 0.5)
+                v.row_ix(i, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: PLAYERS_H }, gap, align: .Center, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
+                    v.stack("pen", ui.Box.fixed(22.0, 22.0)) { mut v =>
+                        // The pen on turn beats softly.
+                        let beat = 1.0 + 0.09 * cover * std.f32.sin(now * 4.2)
+                        ink(mut v, "ink", 22.0) { mut c =>
+                            dot(mut c, 11.0, 11.0, 11.0, mix(p.paper, p.bg, fade))
+                            blob(mut c, 11.0, 11.0, 16.5 * beat * pop(t), mix(dots.view.kit.pen(s.pen), p.bg, fade), now + s.pen.to_f32())
+                        }
+                    }
+                    v.col("words", ui.Box { w: .Fixed { pt: words[i] }, h: .Hug }) { mut v =>
+                        v.decorative()
+                        v.text_box("name", name, .Fixed { pt: words[i] }, .Fixed { pt: 22.0 }, v.style(ui.Style { font: name_f, color: .Some(color), text_trim: .Cap }))
+                        v.text_box("sub", sub, .Fixed { pt: words[i] }, .Fixed { pt: 18.0 }, v.style(ui.Style { font: sub_f, color: .Some(color), text_trim: .Cap }))
+                    }
+                    number(mut v, "score", s.score, 32.0, BOLD, mix(mix(p.ink, p.on_ink, score_on), p.bg, fade))
+                }
+                v.describe_label("${s.name}, ${s.sub}, ${std.f32.round(std.num.max<f32>(s.score, 0.0)).to_u64()}")
+            }
+        }
+    }
+}
+
+/// The largest width limit under which the first `n` words fit into `room` together.
+fn share(words: [f32; 4], n: u64, room: f32) -> f32 {
+    let limit = room / n.to_f32()
+    // Short names leave their spare room to the long ones.
+    for _ in 0..4u64 {
+        let spare = room
+        let long: f32 = 0.0
+        for i in 0..n { if words[i] <= limit { spare -= words[i] } else { long += 1.0 } }
+        if long == 0.0 { return limit }
+        limit = spare / long
+    }
+    limit
+}
+
+/// How much of `a`..`b` lies inside `left`..`right`, 0..1.
+fn covered(left: f32, right: f32, a: f32, b: f32) -> f32 {
+    if b <= a { return 0.0 }
+    clamp01((std.num.min<f32>(right, b) - std.num.max<f32>(left, a)) / (b - a))
+}
