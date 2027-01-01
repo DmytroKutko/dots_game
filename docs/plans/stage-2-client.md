@@ -44,6 +44,9 @@ The whole game: offline and online, on the three platforms.
 - [x] `dev` and `prod`, see [`0011`](../decisions/0011-environments.md).
 - [x] Played by three, a Windows window, a browser and the Poco X8 Pro Max: a whole match by code and invitation on `dev`, and a quick match with its first round on `prod`.
 
-## Later
+## Branches to the release
 
-Approved frames with `scripts/check-frames.sh`, the other six languages, and a release with a signed APK.
+- [x] `feature/12-publish`: the server and the web game are published from `main`.
+- [ ] `feature/13-connection`: a lost connection, four players, copying the code, a link to a room.
+- [ ] `feature/14-languages`: English, Polish, German, Spanish, French and Italian.
+- [ ] `feature/15-release`: a signed APK, a Windows archive, a list of checks by hand.

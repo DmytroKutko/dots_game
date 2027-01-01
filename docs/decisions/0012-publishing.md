@@ -1,0 +1,17 @@
+# 0012. Publishing from `main`
+
+**Problem.** The hosted server and the game in the browser must change together, and never by an ordinary pull request.
+
+**Choice.** `.github/workflows/publish.yml` runs for every merge into `main`, which is a release. It updates the database, then the functions, then the game on GitHub Pages. If a step fails, the next ones do not start, so a new game never meets an old server.
+
+| Name | Kind | Where |
+| --- | --- | --- |
+| `SUPABASE_ACCESS_TOKEN` | Secret | Environment `production`, open to `main` only |
+| `SUPABASE_PROJECT_ID` | Variable | Environment `production` |
+| `API_URL`, `PUBLISHABLE_KEY` | Variables | Repository; every browser receives them |
+
+**The token.** A scoped token of the Supabase account, for this project only, with the permissions `projects_read`, `database_write`, `database_pooling_config_read`, `edge_functions_read` and `edge_functions_write`. A token without a scope opens every project of the account and must not be used here.
+
+**Order of changes.** People may still have the previous game open while the server is updated. A migration therefore only adds; what the old game uses is removed one release later.
+
+**Price.** GitHub Pages lets a browser keep files for ten minutes, so a release reaches everybody a little later.
