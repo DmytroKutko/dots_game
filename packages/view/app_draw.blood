@@ -372,7 +372,7 @@ fn language(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Pa
                     for i in r * 2..r * 2 + 2 {
                         let l: Option<dots.l10n.Lang> = if i == 0 { .None } else { .Some(dots.l10n.ALL[i - 1]) }
                         let name = if l is .Some(known) { known.name() } else { a.tr(.SystemLanguage) }
-                        dots.view.kit.button(mut v, p, "l$i", name, if l == on { .Primary } else { .Outline }, 17.0, .Fixed { pt: (n.panel - 10.0) * 0.5 }, 54.0, a.t(2 + r), .PickLanguage(i))
+                        dots.view.kit.flag_button(mut v, p, "l$i", name, l, l == on, (n.panel - 10.0) * 0.5, 54.0, a.t(2 + r), .PickLanguage(i))
                     }
                 }
             }

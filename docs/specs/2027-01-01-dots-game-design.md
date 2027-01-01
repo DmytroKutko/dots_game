@@ -174,7 +174,7 @@ New for online play:
 
 ## 8. Languages
 
-All texts live in one typed table from stage 2, with plural forms and no texts in screens. Ukrainian is the source. Stage 4 adds English, Polish, German, Spanish, French and Italian. The default follows the system, with English as the fallback, and Settings can change it. Every screen is checked with the longest language.
+All texts live in one typed table from stage 2, with plural forms and no texts in screens. Ukrainian is the source. English, Polish, German, Spanish, French and Italian came before the first release. The default follows the system, with English as the fallback, and Settings can change it. Every screen is checked with the longest language.
 
 ## 9. Stages
 

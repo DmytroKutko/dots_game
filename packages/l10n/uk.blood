@@ -132,7 +132,7 @@ fn uk(w: Word) -> str {
         .Nickname => "Нікнейм"
         .NotChosen => "Ще не вибрано"
         .Language => "Мова"
-        .SystemLanguage => "Як у системі"
+        .SystemLanguage => "Системна"
         // The nickname.
         .YourNickname => "Твій нікнейм"
         .OnlinePlay => "Гра онлайн"

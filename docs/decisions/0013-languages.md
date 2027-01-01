@@ -8,6 +8,8 @@
 
 **Length.** German and French texts are longer. Headings and labels of narrow buttons get smaller, paragraphs wrap by our own table of letter widths, and a test checks the other labels against the narrowest phone in every language. `dots.exe --scene NAME --language de --headless-render FILE` draws a screen in any language.
 
+**Flags.** Windows has no flags among its emoji, so `packages/view/flags.blood` draws them like the icons. English has the British flag; the system's choice has a globe.
+
 **Price.** All languages are in every build: the web game grew by about 100 KB, to 1.8 MB. The translations were not proofread by native speakers.
 
-**To add one:** a name in `Lang`, a file beside `en.blood`, the plural rule and the forms in `lang.blood`, the tag in `hosts/windows/main.blood`, `WORDS` in `shell.js`, and `values-XX` for Android.
+**To add one:** a name in `Lang`, a file beside `en.blood`, the plural rule and the forms in `lang.blood`, a flag in `flags.blood`, the tag in `hosts/windows/main.blood`, `WORDS` in `shell.js`, and `values-XX` for Android.

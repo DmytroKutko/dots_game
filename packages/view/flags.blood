@@ -1,0 +1,71 @@
+/// Flags of the languages. Windows has no flags among its emoji, so they are drawn like the icons.
+namespace dots.view.kit
+
+const FLAG_W: f32 = 27.0
+const FLAG_H: f32 = 18.0
+
+fn cloth(hex: u32) -> ui.Color { rgb((hex >> 16 & 255).to_u8(), (hex >> 8 & 255).to_u8(), (hex & 255).to_u8()) }
+
+/// A straight band across the flag.
+fn band(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, width: f32, color: u32) {
+    c.line(a, b, ui.canvas.StrokeStyle { width, ink: cloth(color) })
+}
+
+/// `n` equal stripes, one under another or side by side. They overlap a little, so that no seam shows.
+fn stripes(mut c: ui.canvas.Ctx, colors: [u32], upright: bool) {
+    let side = if upright { FLAG_W } else { FLAG_H }
+    let one = side / colors.len.to_f32()
+    for i in 0..colors.len {
+        let from = one * i.to_f32()
+        let mid = (from + side) * 0.5
+        if upright { band(mut c, pt(mid, 0.0), pt(mid, FLAG_H), side - from, colors[i]) } else { band(mut c, pt(0.0, mid), pt(FLAG_W, mid), side - from, colors[i]) }
+    }
+}
+
+fn flag(mut c: ui.canvas.Ctx, l: dots.l10n.Lang) {
+    let (w, h) = (FLAG_W, FLAG_H)
+    match l {
+        .Uk => stripes(mut c, [0x0057B7u32, 0xFFD700], false)
+        .Pl => stripes(mut c, [0xFFFFFFu32, 0xDC143C], false)
+        .De => stripes(mut c, [0x000000u32, 0xDD0000, 0xFFCE00], false)
+        .Es => stripes(mut c, [0xAA151Bu32, 0xF1BF00, 0xF1BF00, 0xAA151B], false)
+        .Fr => stripes(mut c, [0x002395u32, 0xFFFFFF, 0xED2939], true)
+        .It => stripes(mut c, [0x009246u32, 0xFFFFFF, 0xCE2B37], true)
+        .En => {
+            stripes(mut c, [0x012169u32], false)
+            for (width, color) in [(3.8f32, 0xFFFFFFu32), (1.4, 0xC8102E)] {
+                band(mut c, pt(-3.0, -2.0), pt(w + 3.0, h + 2.0), width, color)
+                band(mut c, pt(-3.0, h + 2.0), pt(w + 3.0, -2.0), width, color)
+            }
+            for (width, color) in [(6.0f32, 0xFFFFFFu32), (3.4, 0xC8102E)] {
+                band(mut c, pt(w * 0.5, 0.0), pt(w * 0.5, h), width, color)
+                band(mut c, pt(0.0, h * 0.5), pt(w, h * 0.5), width, color)
+            }
+        }
+    }
+}
+
+/// A button for a language: its flag, or the globe for the system's choice, and the name beside it.
+pub fn flag_button(mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, key: str, label: str, lang: Option<dots.l10n.Lang>, on: bool, w: f32, h: f32, t: f32, move msg: dots.view.Msg) {
+    let f = feel(mut v, p, key)
+    let l = look(p, if on { .Primary } else { .Outline }, f.hot)
+    let size = label_size(label, 17.0, w - FLAG_W - 12.0)
+    control(mut v, p, key, label, .Fixed { pt: w }, h, t, f, 0.018, l.edge, l.face) { mut v =>
+        flood(mut v, f, h, l.flood)
+        v.row("inside", ui.Box { h: .Fixed { pt: h }, gap: 10.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 12.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+            if lang is .Some(known) {
+                // The thin edge keeps white stripes apart from a white button.
+                v.stack("flag", ui.Box { w: .Fixed { pt: FLAG_W }, h: .Fixed { pt: FLAG_H }, style: v.style(ui.Style { radius: 3.0, clip_children: true }) }) { mut v =>
+                    ink(mut v, "stripes", FLAG_H) { mut c => flag(mut c, known) }
+                    v.rect("edge", ui.Box { h: .Fixed { pt: FLAG_H }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 3.0, border_w: 1.0, border: .Some(l.color.with_alpha(0.4)) }) })
+                }
+            } else {
+                v.stack("globe", ui.Box.fixed(FLAG_W, FLAG_W)) { mut v =>
+                    ink(mut v, "icon", FLAG_W) { mut c => icon(mut c, .Globe, FLAG_W * 0.5, FLAG_W * 0.5, 24.0, l.color, f.hot) }
+                }
+            }
+            v.text_box("label", label, .Fill, .Fixed { pt: h }, v.style(ui.Style { font: font(size, SEMI), color: .Some(l.color), text_trim: .Cap }))
+        }
+    }
+    v.on_click(move msg)
+}

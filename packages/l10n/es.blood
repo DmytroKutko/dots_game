@@ -132,7 +132,7 @@ fn es(w: Word) -> str {
         .Nickname => "Apodo"
         .NotChosen => "Aún sin elegir"
         .Language => "Idioma"
-        .SystemLanguage => "Como el sistema"
+        .SystemLanguage => "Sistema"
         // The nickname.
         .YourNickname => "Tu apodo"
         .OnlinePlay => "Juego en línea"

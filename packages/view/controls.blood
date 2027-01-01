@@ -55,7 +55,7 @@ fn Touch.spot(t: dots.view.kit.Touch, id: ui.Id) -> dots.view.kit.Spot {
 
 @derive(Copy, Eq) pub enum Kind { Primary, Outline, Ghost }
 
-@derive(Copy, Eq) pub enum Icon { Back, Arrow, Sliders, Minus, Plus, Expand, Human, Bot, Check, Copy }
+@derive(Copy, Eq) pub enum Icon { Back, Arrow, Sliders, Minus, Plus, Expand, Human, Bot, Check, Copy, Globe }
 
 const HOVER: motion.Token = motion.Token { enter: motion.Spring { duration: 0.34, bounce: 0.0 }, exit: motion.Spring { duration: 0.3, bounce: 0.0 } }
 
@@ -181,6 +181,14 @@ pub fn icon(mut c: ui.canvas.Ctx, which: dots.view.kit.Icon, x: f32, y: f32, siz
             c.line(g.at(3.5 - d, 14.5 - d), g.at(3.5 - d, 4.5 - d), st)
             c.line(g.at(4.5 - d, 3.5 - d), g.at(14.5 - d, 3.5 - d), st)
             c.line(g.at(15.5 - d, 4.5 - d), g.at(15.5 - d, 5.5 - d), st)
+        }
+        .Globe => {
+            // The meridian swings as if the globe turned.
+            let d = 3.0 * hot
+            c.arc(g.at(12.0, 12.0), 8.5 * s, 0.0, 2.0 * PI, st)
+            c.line(g.at(3.5, 12.0), g.at(20.5, 12.0), st)
+            c.arc(g.at(19.5 - d, 12.0), 11.3 * s, PI - 0.84, PI + 0.84, st)
+            c.arc(g.at(4.5 + d, 12.0), 11.3 * s, -0.84, 0.84, st)
         }
         .Check => {
             let d = 1.5 * hot
