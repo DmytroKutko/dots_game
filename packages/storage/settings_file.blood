@@ -1,0 +1,44 @@
+/// Settings in a JSON file, for hosts that have a file system.
+namespace dots.storage
+
+/// The file's own shape, so that renaming a field in the domain never breaks saved files.
+@derive(std.Json) struct SettingsDto { name: str = "", theme: str = "system", effects: str = "system" }
+
+fn to_dto(s: dots.settings.Settings) -> dots.storage.SettingsDto {
+    SettingsDto {
+        name: s.name.clone()
+        theme: match s.theme { .System => "system", .Light => "light", .Dark => "dark" }
+        effects: match s.effects { .System => "system", .Full => "full", .Calm => "calm" }
+    }
+}
+
+/// Words from a newer or edited file that mean nothing here become the default.
+fn to_domain(d: dots.storage.SettingsDto) -> dots.settings.Settings {
+    dots.settings.Settings {
+        name: dots.settings.tidy(d.name)
+        theme: match d.theme { "light" => .Light, "dark" => .Dark, _ => .System }
+        effects: match d.effects { "full" => .Full, "calm" => .Calm, _ => .System }
+    }
+}
+
+/// `dir` belongs to the game and is created on the first save.
+pub layer dots.settings.SettingsRepository.File(move dir: str): dots.settings.SettingsRepository needs { std.sys.Fs } {
+    fn load() -> dots.settings.Settings fails { dots.settings.SettingsError } {
+        let path = std.path.join(dir, "settings.json")
+        let there = try { std.sys.Fs.exists(path)? } catch { _ => fail dots.settings.SettingsError.Unavailable }
+        if !there { return dots.settings.Settings {} }
+        let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail dots.settings.SettingsError.Unavailable }
+        let dto = try { std.json.decode<dots.storage.SettingsDto>(text)? } catch { _ => fail dots.settings.SettingsError.Damaged }
+        to_domain(dto)
+    }
+
+    /// Writes beside the old file and swaps them, so a crash never leaves half a file.
+    fn save(settings: dots.settings.Settings) fails { dots.settings.SettingsError } {
+        let path = std.path.join(dir, "settings.json")
+        try {
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text("$path.new", std.json.encode(to_dto(settings)))?
+            std.sys.Fs.rename("$path.new", path)?
+        } catch { _ => fail dots.settings.SettingsError.Unavailable }
+    }
+}

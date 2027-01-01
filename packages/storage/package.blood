@@ -1,0 +1,6 @@
+Package {
+    name: "dots.storage"
+    version: "0.1.0"
+    deps: [Dep { name: "dots.settings", caps: [] }]
+    caps: [.Fs]
+}
