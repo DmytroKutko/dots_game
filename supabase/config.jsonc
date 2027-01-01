@@ -529,7 +529,7 @@
   // Hosted projects: what differs from the local one above. The reference is a part of the public
   // address and not a secret.
   "remotes": {
-    "dev": {
+    "prod": {
       "project_id": "lvieykerqlcqozunyclv",
       "auth": {
         "rate_limit": {
