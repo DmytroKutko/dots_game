@@ -1,0 +1,381 @@
+/// Draws the open screen, and over it the ink and the message at the bottom.
+namespace dots.view
+
+/// For hosts that step a frame in parts.
+impl ui.App<dots.view.Msg> for dots.view.App {
+    fn draw(s: dots.view.App, mut v: ui.View<dots.view.Msg>) { dots.view.draw(s, mut v) }
+    fn on(mut s: dots.view.App, msg: dots.view.Msg, mut cmds: ui.Cmds<dots.view.Msg>) { let _ = cmds; s.hear(msg.clone()) }
+}
+
+pub fn draw(a: dots.view.App, mut v: ui.View<dots.view.Msg>) {
+    let p = a.screen.palette()
+    v.stack("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.bg) }) }) { mut v =>
+        match a.page {
+            .Menu => menu(a, mut v, p)
+            .Bots => bots(a, mut v, p)
+            .Local => local(a, mut v, p)
+            .Match => match_page(a.screen, mut v, p)
+            .Leave => leave(a, mut v, p)
+            .Result => result(a, mut v, p)
+            .Rules => rules(a, mut v, p)
+            .Settings => settings(a, mut v, p)
+            .Language => language(a, mut v, p)
+            .Nickname => nickname(a, mut v, p)
+            .Search => searching(a, mut v, p)
+            .Friends => friends(a, mut v, p)
+            .Room => room(a, mut v, p)
+        }
+        if a.page != .Menu { v.key(.Escape, ui.Mods {}, .Back) }
+        dots.view.kit.toast(mut v, p, a.toast, a.screen.w, a.screen.insets.bottom + (if a.page == .Match { 84.0 } else { 0.0 }), a.toast_shown())
+        dots.view.ink.draw(mut v, a.screen.ink, a.screen.w, a.screen.h)
+    }
+}
+
+// ---- Menu --------------------------------------------------------------------------------------
+
+fn menu(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let tall = a.screen.shape() == .Tall
+    let size: f32 = if !tall { 82.0 } else if a.screen.w < 600.0 { 72.0 } else { 110.0 }
+    let title_h = std.f32.round(size * 1.3)
+    let about = a.tr(.About)
+    let rows = 5.0 * dots.view.kit.NAV_H
+    let first = a.plan(0.0, 0.0)
+    let words = title_h + 12.0 + dots.view.kit.para_h(about, 17.0, first.panel)
+    let below = 62.0 + 14.0 + rows
+    let i = a.screen.insets
+    if a.screen.shape() == .Short { side_menu(a, mut v, p); return }
+    if tall {
+        let pad = ui.Insets { left: i.left + first.x, top: 0.0, right: i.right + first.x, bottom: 0.0 }
+        // The band with the sheet takes what the words and the buttons leave.
+        let band = std.num.max<f32>(120.0, a.screen.h - i.top - i.bottom - 16.0 - BAR_TOP - 10.0 - words - 20.0 - 16.0 - below - 12.0)
+        v.scroll("menu", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: i.top + 16.0, right: 0.0, bottom: i.bottom + 12.0 } }) { mut v =>
+            v.col("head", ui.Box { gap: 10.0, pad }) { mut v =>
+                player_line(a, mut v, p, first.panel)
+                menu_words(a, mut v, p, about, size, title_h, first.panel, pad.left, i.top + 16.0 + BAR_TOP + 10.0)
+            }
+            v.spacer("g1", .Fixed { pt: 1.0 }, .Fixed { pt: 20.0 })
+            a.sheet(mut v, p, Plan { side_w: a.screen.w, side_h: band, ..first }, .Demo)
+            v.spacer("g2", .Fixed { pt: 1.0 }, .Fixed { pt: 16.0 })
+            v.col("modes", ui.Box { gap: 14.0, pad }) { mut v => modes(a, mut v, p) }
+        }
+        return
+    }
+    let n = a.plan(words + 24.0 + below, 0.0)
+    a.page(mut v, "menu", n, { mut v => player_line(a, mut v, p, n.panel) }, { mut v =>
+        menu_words(a, mut v, p, about, size, title_h, n.panel, i.left + n.x, i.top + PAGE_Y + BAR_TOP + n.slack + 16.0)
+        v.spacer("gap", .Fixed { pt: 1.0 }, .Fixed { pt: 0.0 })
+        v.col("modes", ui.Box { gap: 14.0 }) { mut v => modes(a, mut v, p) }
+    }, { mut v => a.sheet(mut v, p, n, .Demo) })
+}
+
+/// The menu of a phone on its side: everything in sight, the four other ways to play as a grid.
+fn side_menu(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let n = a.fit(Need { panel: 0.0, foot: 56.0 + 2.0 * 62.0 + 20.0 })
+    let i = a.screen.insets
+    a.page_with(mut v, "menu", n, { mut v => player_line(a, mut v, p, n.panel) }, { mut v =>
+        dots.view.kit.title(mut v, p, a.tr(.Title), 52.0, 62.0, dots.view.kit.Stage { x: i.left + n.x, y: i.top + 12.0 + BAR_TOP + 10.0, mx: a.screen.mx, my: a.screen.my, since: a.since, calm: a.screen.calm })
+    }, { mut v => a.sheet(mut v, p, n, .Demo) }, { mut v =>
+        let half = (n.panel - 10.0) * 0.5
+        let invited = a.online.state.invites.len() > 0
+        dots.view.kit.button(mut v, p, "quick", a.tr(.Quick), .Primary, 19.0, .Fill, 56.0, a.t(3), .Quick)
+        v.row("one", ui.Box { h: .Fixed { pt: 62.0 }, gap: 10.0 }) { mut v =>
+            dots.view.kit.button(mut v, p, "friends", if invited { a.tr(.YouAreInvited) } else { a.tr(.WithFriendsShort) }, .Outline, 16.0, .Fixed { pt: half }, 62.0, a.t(4), .Go(.Friends))
+            dots.view.kit.button(mut v, p, "bots", a.tr(.AgainstBots), .Outline, 16.0, .Fixed { pt: half }, 62.0, a.t(4), .Go(.Bots))
+        }
+        v.row("two", ui.Box { h: .Fixed { pt: 62.0 }, gap: 10.0 }) { mut v =>
+            dots.view.kit.button(mut v, p, "local", a.tr(.OneDeviceShort), .Outline, 16.0, .Fixed { pt: half }, 62.0, a.t(5), .Go(.Local))
+            dots.view.kit.button(mut v, p, "rules", a.tr(.Rules), .Outline, 16.0, .Fixed { pt: half }, 62.0, a.t(5), .Go(.Rules))
+        }
+    })
+}
+
+fn menu_words(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, about: str, size: f32, title_h: f32, wide: f32, x: f32, y: f32) {
+    v.col("words", ui.Box { gap: 12.0 }) { mut v =>
+        dots.view.kit.title(mut v, p, a.tr(.Title), size, title_h, dots.view.kit.Stage { x, y, mx: a.screen.mx, my: a.screen.my, since: a.since, calm: a.screen.calm })
+        dots.view.kit.para(mut v, "about", about, 17.0, p.ink, wide, a.t(3))
+    }
+}
+
+/// Who plays here and how many matches they have won.
+fn player_line(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, wide: f32) {
+    let wins = a.settings.state.settings.wins
+    v.row("top", ui.Box { h: .Fixed { pt: BAR_TOP }, gap: 10.0, align: .Center }) { mut v =>
+        dots.view.kit.marker_at(mut v, "pen", 0, 22.0, a.breath(), a.t(0))
+        let f = dots.view.kit.font(16.0, dots.view.kit.SEMI)
+        let tail = if wins > 0 { ", ${a.screen.lang.count(wins, .Win)}" } else { "" }
+        let room = wide - 22.0 - BAR_TOP - 20.0
+        let name = dots.view.kit.fit(a.me(), f, room - dots.view.kit.measure(tail, f))
+        dots.view.kit.line(mut v, "who", "$name$tail", f, BAR_TOP, p.ink, room, a.t(0))
+        dots.view.kit.icon_button(mut v, p, "settings", a.tr(.Settings), .Sliders, BAR_TOP, a.t(0), .Go(.Settings))
+    }
+}
+
+fn modes(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    dots.view.kit.button(mut v, p, "quick", a.tr(.Quick), .Primary, 20.0, .Fill, 62.0, a.t(3), .Quick)
+    v.col("nav", ui.Box {}) { mut v =>
+        let invites = a.online.state.invites
+        let friends = if invites.len() > 0 { a.fill(.InvitesYou, invites[0].from) } else { a.tr(.WithFriendsAbout) }
+        dots.view.kit.nav_row(mut v, p, "friends", a.tr(.WithFriends), friends, a.t(4), .Go(.Friends))
+        dots.view.kit.nav_row(mut v, p, "bots", a.tr(.AgainstBots), a.tr(.AgainstBotsAbout), a.t(5), .Go(.Bots))
+        dots.view.kit.nav_row(mut v, p, "local", a.tr(.OneDevice), a.tr(.OneDeviceAbout), a.t(6), .Go(.Local))
+        dots.view.kit.nav_row(mut v, p, "rules", a.tr(.Rules), a.tr(.RulesAbout), a.t(7), .Go(.Rules))
+    }
+}
+
+// ---- Before a match ----------------------------------------------------------------------------
+
+const SHEETS: [str; 3] = ["16×12", "24×16", "32×24"]
+
+fn pick_sheet(i: u64) -> dots.view.Msg { .PickSheet(i) }
+fn pick_count(i: u64) -> dots.view.Msg { .PickCount(i + 2) }
+fn pick_bots(i: u64) -> dots.view.Msg { .PickBots(i + 1) }
+fn pick_level0(i: u64) -> dots.view.Msg { .PickLevel { bot: 0, level: i } }
+fn pick_level1(i: u64) -> dots.view.Msg { .PickLevel { bot: 1, level: i } }
+fn pick_level2(i: u64) -> dots.view.Msg { .PickLevel { bot: 2, level: i } }
+
+/// Height of the main button.
+fn Plan.play_h(n: Plan) -> f32 { if n.shape == .Short { 50.0 } else { PLAY_H } }
+
+const PLAY_H: f32 = 60.0
+
+fn levels(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let count = a.setup.bots
+    for i in 0..count {
+        let pick: fn(u64) -> dots.view.Msg = match i { 0 => pick_level0, 1 => pick_level1, _ => pick_level2 }
+        a.choice(mut v, p, "level$i", if count == 1 { a.tr(.BotLevel) } else { a.fill(.BotLevelN, "${i + 1}") }, [a.tr(.Easy), a.tr(.Medium), a.tr(.Hard)], a.setup.levels[i], 3 + i, pick)
+    }
+}
+
+fn bots(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let count = a.setup.bots
+    let head = dots.view.kit.heading_h(a.plan(0.0, 0.0).most)
+    let n = a.fit(Need { panel: stacked(head + (count + 2).to_f32() * CHOICE_H, count + 3), foot: if a.screen.shape() == .Short { 50.0 } else { PLAY_H }, spare: true })
+    a.page_with(mut v, "bots", n, { mut v => a.top(mut v, p, n, a.tr(.BotsTitle), a.tr(.Menu), a.tr(.BackToMenu)) }, { mut v =>
+        a.head(mut v, p, n, a.tr(.BotsTitle), n.most)
+        a.choice(mut v, p, "count", a.tr(.HowManyBots), ["1", "2", "3"], count - 1, 2, pick_bots)
+        if n.shape != .Short { levels(a, mut v, p) }
+        a.choice(mut v, p, "size", a.tr(.SheetSize), SHEETS, a.setup.sheet, 3 + count, pick_sheet)
+    }, { mut v => if n.shape == .Short { a.form(mut v, p, n) { mut v, _ => v.col("levels", ui.Box { gap: 14.0 }) { mut v => levels(a, mut v, p) } } } else { a.sheet(mut v, p, n, .Blank) } }, { mut v =>
+        dots.view.kit.button(mut v, p, "start", a.tr(.Play), .Primary, 20.0, .Fill, n.play_h(), a.t(5), .StartBots)
+    })
+}
+
+fn named0(s: str) -> dots.view.Msg { .PlayerNamed { seat: 0, text: s.clone() } }
+fn named1(s: str) -> dots.view.Msg { .PlayerNamed { seat: 1, text: s.clone() } }
+fn named2(s: str) -> dots.view.Msg { .PlayerNamed { seat: 2, text: s.clone() } }
+fn named3(s: str) -> dots.view.Msg { .PlayerNamed { seat: 3, text: s.clone() } }
+
+const NAME_H: f32 = 58.0
+
+fn names_h(count: u64) -> f32 { CAPTION + count.to_f32() * NAME_H }
+
+fn written(scope: ui.Id, typing: ui.Id, count: u64) -> u64 {
+    for i in 0..count { if scope.child("name$i").child("row").child("field") == typing { return i } }
+    0
+}
+
+fn names_form(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, wide: f32) {
+    let count = a.setup.count
+    v.col("names", ui.Box { h: .Fixed { pt: names_h(count) } }) { mut v =>
+        dots.view.kit.line(mut v, "title", a.tr(.PlayerNames), dots.view.kit.font(16.0, dots.view.kit.SEMI), CAPTION, p.ink, wide, a.t(3))
+        // Above a keyboard the names start with the one being written.
+        let first = if a.is_squeezed(p) { written(v.scope_id(), p.touch.typing, count) } else { 0 }
+        for i in first..count {
+            let line = dots.view.kit.Line { size: 19.0, h: NAME_H, line: true, now: a.breath(), t: a.t(3 + i) }
+            let (key, label) = ("name$i", a.fill(.PlayerN, "${i + 1}"))
+            match i {
+                0 => dots.view.kit.input(mut v, p, key, label, a.setup.names[i], line, named0, .None)
+                1 => dots.view.kit.input(mut v, p, key, label, a.setup.names[i], line, named1, .None)
+                2 => dots.view.kit.input(mut v, p, key, label, a.setup.names[i], line, named2, .None)
+                _ => dots.view.kit.input(mut v, p, key, label, a.setup.names[i], line, named3, .None)
+            }
+        }
+    }
+}
+
+fn local(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let count = a.setup.count
+    let low = a.is_squeezed(p)
+    let head = dots.view.kit.heading_h(a.plan(0.0, 0.0).most)
+    let names = names_h(count)
+    let n = a.fit(Need { panel: stacked(head + 2.0 * CHOICE_H + names, 4), foot: if low { 0.0 } else if a.screen.shape() == .Short { 50.0 } else { PLAY_H }, spare: true })
+    a.page_with(mut v, "local", n, { mut v => a.top(mut v, p, n, a.tr(.WhoPlays), a.tr(.Menu), a.tr(.BackToMenu)) }, { mut v =>
+        if !low { a.head(mut v, p, n, a.tr(.WhoPlays), n.most) }
+        if !low { a.choice(mut v, p, "count", a.tr(.HowManyPlayers), ["2", "3", "4"], count - 2, 2, pick_count) }
+        if n.shape != .Short { names_form(a, mut v, p, n.panel) }
+        a.choice(mut v, p, "size", a.tr(.SheetSize), SHEETS, a.setup.sheet, 5, pick_sheet)
+    }, { mut v => if n.shape == .Short { a.form(mut v, p, n) { mut v, w => names_form(a, mut v, p, w) } } else { a.sheet(mut v, p, n, .Blank) } }, { mut v =>
+        dots.view.kit.button(mut v, p, "start", a.tr(.Play), .Primary, 20.0, .Fill, n.play_h(), a.t(6), .StartLocal)
+    })
+}
+
+// ---- The end of a match ------------------------------------------------------------------------
+
+fn leave(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let most = a.plan(0.0, 0.0).most * 0.85
+    let head = dots.view.kit.heading_h(most)
+    let wide = a.plan(0.0, 0.0).panel
+    let play = a.screen.play
+    if a.asked() is .Some(from) {
+        let about = a.tr(.HighestWins)
+        let n = a.plan(stacked(head + dots.view.kit.para_h(about, 15.0, wide) + 2.0 * 52.0, 4), 0.0)
+        a.page(mut v, "asked", n, { mut v => a.top(mut v, p, n, a.fill(.OffersToFinish, play.names[from]), a.tr(.MatchGoesOn), a.tr(.BackToMatch)) }, { mut v =>
+            a.head(mut v, p, n, a.fill(.OffersToFinish, play.names[from]), most)
+            dots.view.kit.para(mut v, "about", about, 15.0, p.ink, n.panel, a.t(2))
+            dots.view.kit.button(mut v, p, "yes", a.tr(.FinishMatch), .Primary, 17.0, .Fill, 52.0, a.t(3), .Reply(true))
+            dots.view.kit.button(mut v, p, "no", a.tr(.PlayOn), .Outline, 17.0, .Fill, 52.0, a.t(4), .Reply(false))
+        }, { mut v => a.sheet(mut v, p, n, .Table) })
+        return
+    }
+    let out = play.is_online() && play.speaker().is_none()
+    let wait = !play.may_offer()
+    let one = if wait { a.tr(.BotsRefused) } else if play.people() > 1 { a.tr(.IfAllHereAgree) } else { a.tr(.IfAllAgree) }
+    let two = if out { a.tr(.LeaveAbout) } else { a.tr(.GiveUpAbout) }
+    let n = a.plan(stacked(head + 2.0 * 52.0 + dots.view.kit.para_h(one, 15.0, wide) + dots.view.kit.para_h(two, 15.0, wide) + 48.0, 6), 0.0)
+    a.page(mut v, "leave", n, { mut v => a.top(mut v, p, n, a.tr(.FinishAsked), a.tr(.MatchGoesOn), a.tr(.BackToMatch)) }, { mut v =>
+        a.head(mut v, p, n, a.tr(.FinishAsked), most)
+        dots.view.kit.button(mut v, p, "offer", if play.people() > 1 { a.tr(.FinishNow) } else { a.tr(.OfferFinish) }, if wait || out { .Outline } else { .Primary }, 17.0, .Fill, 52.0, if wait || out { 0.45 * a.t(2) } else { a.t(2) }, if wait || out { .Back } else { .OfferFinish })
+        dots.view.kit.para(mut v, "one", one, 15.0, p.ink, n.panel, a.t(3))
+        dots.view.kit.button(mut v, p, "give", if out { a.tr(.LeaveToMenu) } else { a.tr(.GiveUp) }, .Outline, 17.0, .Fill, 52.0, a.t(4), .GiveUp)
+        dots.view.kit.para(mut v, "two", two, 15.0, p.ink, n.panel, a.t(5))
+        // On its side a phone has the button in the corner for that.
+        if n.shape != .Short { dots.view.kit.button(mut v, p, "stay", a.tr(.StayInMatch), .Ghost, 16.0, .Fill, 48.0, a.t(6), .Back) }
+    }, { mut v => a.sheet(mut v, p, n, .Table) })
+}
+
+const SCORE_ROW: f32 = 46.0
+
+fn result(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let play = a.screen.play
+    let m = play.game
+    let best = m.winners()
+    let title = if best.len() == 1 { a.fill(.VictoryOf, play.names[best[0]]) } else { a.tr(.Draw) }
+    let most = a.plan(0.0, 0.0).most
+    let wide = a.plan(0.0, 0.0).panel
+    let about = story(play, a.screen.lang)
+    let head = dots.view.kit.heading_h(most)
+    let n = a.fit(Need { panel: stacked(head + m.players.to_f32() * SCORE_ROW + dots.view.kit.para_h(about, 15.0, wide), 3), foot: if a.screen.shape() == .Short { 48.0 + 10.0 + 44.0 } else { 58.0 + 10.0 + 50.0 } })
+    a.page_with(mut v, "result", n, { mut v =>
+        if a.screen.shape() == .Short { dots.view.kit.heading_in(mut v, p, title, 26.0, BAR_TOP, n.panel, a.t(0)) } else { dots.view.kit.line(mut v, "why", reason(a.screen.play, a.screen.lang), dots.view.kit.font(16.0, dots.view.kit.SEMI), BAR_TOP, p.ink, n.panel, a.t(0)) }
+    }, { mut v =>
+        a.head(mut v, p, n, title, most)
+        v.col("scores", ui.Box {}) { mut v =>
+            for i in 0..m.players { score_row(a, mut v, p, place(m, i), n.panel, if n.shape == .Short { 34.0 } else { SCORE_ROW }, a.t(2 + i)) }
+        }
+        if n.shape != .Short || m.players < 4 { dots.view.kit.para(mut v, "story", about, 15.0, p.ink, n.panel, a.t(6)) }
+    }, { mut v => a.sheet(mut v, p, n, .Table) }, { mut v =>
+        let low: f32 = if n.shape == .Short { 44.0 } else { 50.0 }
+        dots.view.kit.button(mut v, p, "again", if play.is_online() { a.tr(.FindNew) } else { a.tr(.Rematch) }, .Primary, 19.0, .Fill, if n.shape == .Short { 48.0 } else { 58.0 }, a.t(7), .Rematch)
+        v.row("more", ui.Box { h: .Fixed { pt: low }, gap: 10.0 }) { mut v =>
+            let half = (n.panel - 10.0) * 0.5
+            dots.view.kit.button(mut v, p, "look", a.tr(.LookAtSheet), .Outline, 15.0, .Fixed { pt: half }, low, a.t(8), .Go(.Match))
+            dots.view.kit.button(mut v, p, "menu", a.tr(.Menu), .Outline, 15.0, .Fixed { pt: half }, low, a.t(8), .Go(.Menu))
+        }
+    })
+}
+
+/// Seat on the `i`-th line of the result: the best first.
+fn place(m: dots.rules.Match, i: u64) -> u64 {
+    let used: [bool; 4] = [false; 4]
+    let found: u64 = 0
+    for _ in 0..i + 1 {
+        let best: Option<u64> = .None
+        for s in 0..m.players {
+            if used[s] { continue }
+            let better = if best is .Some(b) { let (x, y) = (m.standing[s] == .Playing, m.standing[b] == .Playing); x && !y || x == y && m.scores[s] > m.scores[b] } else { true }
+            if better { best = .Some(s) }
+        }
+        found = best ?? 0
+        used[found] = true
+    }
+    found
+}
+
+fn score_row(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, seat: u64, wide: f32, h: f32, t: f32) {
+    let play = a.screen.play
+    v.stack("seat$seat", ui.Box { h: .Fixed { pt: h }, style: v.style(ui.Style { opacity: t }) }) { mut v =>
+        v.rect("rule", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { bg: .Some(p.ink) }) })
+        v.row("line", ui.Box { h: .Fixed { pt: h }, gap: 12.0, align: .Center }) { mut v =>
+            dots.view.kit.marker_at(mut v, "pen", play.pens[seat], 22.0, a.breath(), t)
+            let out = play.game.standing[seat] != .Playing
+            let name = if out { "${play.names[seat]}, ${status(a.screen, seat)}" } else { play.names[seat].clone() }
+            dots.view.kit.line(mut v, "name", name, dots.view.kit.font(18.0, dots.view.kit.SEMI), h, p.ink, wide - 90.0, t)
+            dots.view.kit.number(mut v, "score", a.screen.shown[seat], 26.0, dots.view.kit.BOLD, p.ink)
+        }
+    }
+}
+
+// ---- Rules -------------------------------------------------------------------------------------
+
+const RULES: [(dots.l10n.Word, dots.l10n.Word); 6] = [(.Rule1, .Rule1Text), (.Rule2, .Rule2Text), (.Rule3, .Rule3Text), (.Rule4, .Rule4Text), (.Rule5, .Rule5Text), (.Rule6, .Rule6Text)]
+
+/// The rules from `from` up to `to`; smaller on a phone on its side.
+fn rule_list(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette, from: u64, to: u64, w: f32) {
+    let short = a.screen.shape() == .Short
+    let size: f32 = if short { 14.0 } else { 16.0 }
+    for i in from..to {
+        let (name, text) = (a.tr(RULES[i].0), a.tr(RULES[i].1))
+        v.col("rule$i", ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: if short { 8.0 } else { 18.0 } } }) { mut v =>
+            dots.view.kit.line(mut v, "name", name, dots.view.kit.font(if short { 16.0 } else { 19.0 }, dots.view.kit.BOLD), if short { 24.0 } else { 30.0 }, p.ink, w, a.t(2 + i))
+            v.describe_heading()
+            dots.view.kit.para(mut v, "text", text, size, p.ink, w, a.t(2 + i))
+        }
+    }
+}
+
+fn rules(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let probe = a.plan(0.0, 0.0)
+    let w = if probe.shape == .Tall { probe.panel } else { std.num.min<f32>(probe.side_w - 2.0 * (if probe.shape == .Wide { PAGE_X } else { 20.0 }), 720.0) }
+    let form: f32 = 60.0
+    for (_, text) in RULES { form += 30.0 + dots.view.kit.para_h(a.tr(text), 16.0, w) + 18.0 }
+    let n = a.plan(dots.view.kit.heading_h(probe.most), form)
+    let place = if a.back == .Match { a.tr(.Match) } else { a.tr(.Menu) }
+    a.page(mut v, "rules", n, { mut v => a.top(mut v, p, n, a.tr(.RulesTitle), place, a.tr(.Back)) }, { mut v =>
+        a.head(mut v, p, n, a.tr(.RulesTitle), n.most)
+        // On its side a phone shows all six at once, three on each half.
+        if n.shape == .Short { v.col("first", ui.Box {}) { mut v => rule_list(a, mut v, p, 0, 3, n.panel) } }
+    }, { mut v => a.form(mut v, p, n) { mut v, w =>
+        rule_list(a, mut v, p, if n.shape == .Short { 3 } else { 0 }, 6, w)
+    } })
+}
+
+// ---- Settings ----------------------------------------------------------------------------------
+
+fn pick_theme(i: u64) -> dots.view.Msg { .PickTheme(i) }
+fn pick_effects(i: u64) -> dots.view.Msg { .PickEffects(i) }
+
+fn settings(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let s = a.settings.state.settings
+    let probe = a.plan(0.0, 0.0)
+    let note = a.tr(.CalmAbout)
+    let n = a.plan(stacked(dots.view.kit.heading_h(probe.most) + 2.0 * CHOICE_H + dots.view.kit.para_h(note, 15.0, probe.panel) + 2.0 * dots.view.kit.NAV_H, 5), 0.0)
+    a.page(mut v, "settings", n, { mut v => a.top(mut v, p, n, a.tr(.Settings), a.tr(.Menu), a.tr(.Back)) }, { mut v =>
+        a.head(mut v, p, n, a.tr(.Settings), n.most)
+        a.choice(mut v, p, "theme", a.tr(.Theme), [a.tr(.SystemTheme), a.tr(.Light), a.tr(.Dark)], match s.theme { .System => 0, .Light => 1, .Dark => 2 }, 2, pick_theme)
+        a.choice(mut v, p, "effects", a.tr(.Effects), [a.tr(.SystemEffects), a.tr(.FullEffects), a.tr(.CalmEffects)], match s.effects { .System => 0, .Full => 1, .Calm => 2 }, 3, pick_effects)
+        if n.shape != .Short { dots.view.kit.para(mut v, "note", note, 15.0, p.ink, n.panel, a.t(4)) }
+        dots.view.kit.nav_row(mut v, p, "nick", a.tr(.Nickname), if s.name.is_empty() { a.tr(.NotChosen) } else { s.name }, a.t(5), .Go(.Nickname))
+        dots.view.kit.nav_row(mut v, p, "language", a.tr(.Language), if s.language is .Some(l) { l.name() } else { a.tr(.SystemLanguage) }, a.t(6), .Go(.Language))
+    }, { mut v => a.sheet(mut v, p, n, .Demo) })
+}
+
+/// The system's language and the seven of the game, two in a row, so that all are in sight everywhere.
+fn language(a: dots.view.App, mut v: ui.View<dots.view.Msg>, p: dots.view.kit.Palette) {
+    let on = a.settings.state.settings.language
+    let probe = a.plan(0.0, 0.0)
+    let n = a.plan(stacked(dots.view.kit.heading_h(probe.most) + 4.0 * 54.0 + 3.0 * 10.0, 2), 0.0)
+    a.page(mut v, "language", n, { mut v => a.top(mut v, p, n, a.tr(.Language), a.tr(.Settings), a.tr(.Back)) }, { mut v =>
+        a.head(mut v, p, n, a.tr(.Language), n.most)
+        v.col("list", ui.Box { gap: 10.0 }) { mut v =>
+            for r in 0..4u64 {
+                v.row_ix(r, ui.Box { h: .Fixed { pt: 54.0 }, gap: 10.0 }) { mut v =>
+                    for i in r * 2..r * 2 + 2 {
+                        let l: Option<dots.l10n.Lang> = if i == 0 { .None } else { .Some(dots.l10n.ALL[i - 1]) }
+                        let name = if l is .Some(known) { known.name() } else { a.tr(.SystemLanguage) }
+                        dots.view.kit.flag_button(mut v, p, "l$i", name, l, l == on, (n.panel - 10.0) * 0.5, 54.0, a.t(2 + r), .PickLanguage(i))
+                    }
+                }
+            }
+        }
+    }, { mut v => a.sheet(mut v, p, n, .Demo) })
+}

@@ -1,0 +1,220 @@
+/// The game in an Android View: exports that `BloodView` of `ui.android` calls on its own thread.
+/// The names and the shapes of the exports belong to `ui.android`.
+namespace dots.android
+
+extern service Bridge {
+    fn register(vm: u64) -> i32 = "blood_android_register_view"
+    fn open_notes(vm: u64) -> i32 = "dots_notes_open"
+    fn send_note(text: [u8]) = "dots_notes_send"
+}
+
+struct Page {
+    app: dots.view.App
+    surface: ui.android.Surface<dots.view.Msg>
+    ready: bool = false
+    /// Opened from saved bytes, so the match must not start anew.
+    restored: bool
+    last_ns: u64 = 0
+    saved_moves: u64 = 0
+    saved_end: bool = false
+    /// The system's text field over the one of ours that is in use.
+    editor: ui.android.Editor
+    typing: ui.Id = ui.Id.none()
+}
+
+/// Sent by `GameActivity` through `BloodView.postEvent`: the payload is one byte, 1 for dark.
+const THEME: i32 = 1
+/// A note for the game, see `dots.bridge`.
+const NOTE: i32 = 2
+/// A frame after a pause moves the animations by no more than this.
+const LONGEST: f32 = 0.05
+/// After so many seconds without a touch the picture is drawn 30 times a second, to spare the battery.
+const REST: f32 = 4.0
+const REST_FRAME_NS: i64 = 33_000_000
+
+@export("JNI_OnLoad")
+pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
+    let _ = reserved
+    let version = Bridge.register(vm)
+    let _ = Bridge.open_notes(vm)
+    version
+}
+
+fn on(mut a: dots.view.App, move msg: dots.view.Msg, move cmds: ui.Cmds<dots.view.Msg>) -> ui.Cmds<dots.view.Msg> {
+    a.hear(move msg)
+    move cmds
+}
+
+@export("blood_android_open")
+pub fn open(snapshot: [u8]) -> u64 {
+    let app = dots.view.App.new(1)
+    let restored = app.restore(snapshot)
+    app.screen.touching = true
+    let surface = ui.android.Surface.new<dots.view.Msg>(1024, .Light)
+    std.hot.box_new<Page>(Page { app, surface, restored, editor: ui.android.Editor {} })
+}
+
+@export("blood_android_close")
+pub fn close(handle: u64) -> bool { std.hot.try_box_drop<Page>(handle) }
+
+@export("blood_android_snapshot")
+pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    let data = s.app.save()
+    if out.len >= data.len() { for i in 0..data.len() { out[i] = data[i] } }
+    data.len()
+}
+
+@export("blood_android_event")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 needs { Bridge, ui.WindowHost, ui.AndroidViewHost } {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    if !s.ready {
+        s.ready = true
+        for (face, weight) in [(dots.view.kit.REG, 400u16), (dots.view.kit.SEMI, 600u16), (dots.view.kit.BOLD, 800u16)] {
+            let _ = ui.android.font(handle, face, "fonts/Geologica.ttf", weight, false)
+        }
+        if !s.restored { s.shuffle(now_ns) }
+    }
+    s.app.system_calm = reduce_motion
+    let (x, y) = (a.to_f32() / 16.0, b.to_f32() / 16.0)
+    let claim: u32 = 0u32
+    match kind {
+        ui.android.EV_EXTERNAL => {
+            if a == THEME && text.len == 1 { s.app.system_dark = text[0] == 1 }
+            if a == NOTE { let note: Option<str> = try { .Some(std.text.from_utf8_slice(text)?) } catch { std.Malformed => .None }; if move note is .Some(n) { dots.bridge.give(mut s.app, n) } }
+        }
+        ui.android.EV_EDIT => s.edited(ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }, text)
+        ui.android.EV_SUBMIT => {
+            if text.len >= 8 && std.bytes.load_u64_le(text, 0) == s.typing.bits { s.press(13, now_ns) }
+        }
+        ui.android.EV_EDGES => {
+            if ui.android.Edges.decode(text) is .Some(edges) {
+                let i = edges.combined()
+                s.app.screen.insets = ui.Insets { left: i.left, top: i.top, right: i.right, bottom: i.bottom }
+            }
+        }
+        ui.android.EV_PINCH => s.app.hear(if text.len == 0 { .PinchBegan { x, y } } else { .PinchMoved { x, y, ratio: std.f32.from_bits(mods) } })
+        ui.engine.EV_TICK => s.advance(now_ns)
+        _ => {
+            if kind == ui.engine.EV_DOWN {
+                s.app.screen.touching = mods & ui.android.MOD_NON_FINGER == 0u32
+                s.app.screen.held = true
+                s.app.hear(.Splash { x, y })
+                // Over the sheet every move of this finger comes to us: the sheet pans by itself.
+                // On other screens it scrolls the page.
+                if s.app.on_sheet(x, y) { claim = ui.android.REQ_CAPTURE }
+            }
+            if kind == ui.engine.EV_MOVE { s.app.screen.mx = x; s.app.screen.my = y }
+            if kind == ui.engine.EV_RESIZE { s.app.screen.w = x; s.app.screen.h = y }
+            ui.android.route_with(mut s.surface.inner.window, mut s.app, ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }, dots.view.draw, on)
+            if kind == ui.engine.EV_UP || kind == ui.engine.EV_BLUR { s.app.screen.held = false }
+        }
+    }
+    s.surface.inner.window.invalidate()
+    for note in move dots.bridge.take(mut s.app) {
+        let bytes = std.bytes.of_str(note)
+        Bridge.send_note(bytes.view_of())
+    }
+    if kind == ui.engine.EV_TICK { s.show(handle) }
+    s.wishes(handle) | claim
+}
+
+/// Draws a frame. Over the text field in use lies the system's own, so the keyboard, its suggestions and the
+/// clipboard work as everywhere on the phone.
+fn Page.show(mut s: dots.android.Page, handle: u64) needs { ui.WindowHost } {
+    s.surface.step(s.app, handle)
+    let id = s.surface.inner.window.focused()
+    if s.value(id) is .Some(text) {
+        if s.typing != id || s.editor.value != text { let n = text.len(); s.editor.set(move text, n, n) }
+        s.typing = id
+        let p = s.app.screen.palette()
+        s.editor.rgb = rgb(p.ink)
+        s.editor.hint_rgb = rgb(p.muted)
+        s.editor.size = s.app.field_size()
+        s.editor.face = dots.view.kit.SEMI
+        let _ = s.surface.overlay(id)
+    } else {
+        s.typing = ui.Id.none()
+    }
+    s.surface.show(handle)
+}
+
+fn rgb(c: ui.Color) -> u32 {
+    byte_of(c.r) << 16 | byte_of(c.g) << 8 | byte_of(c.b)
+}
+
+fn byte_of(v: f32) -> u32 { std.f32.round(std.num.max<f32>(0.0, std.num.min<f32>(v, 1.0)) * 255.0).to_u32() }
+
+/// The text of a field on the screen.
+fn Page.value(s: dots.android.Page, id: ui.Id) -> Option<str> {
+    if id.is_none() { return .None }
+    for f in s.surface.inner.window.slab.v.fields {
+        if f.id != id { continue }
+        if f.value_len == 0u32 { return .Some("") }
+        let at = s.surface.inner.window.slab.v.decl.text_at[f.node.to_u64()].to_u64()
+        let bytes = s.surface.inner.window.slab.v.decl.bytes.view_of()
+        return try { .Some(std.text.from_utf8_slice(bytes[at..at + f.value_len.to_u64()])?) } catch { std.Malformed => .None }
+    }
+    .None
+}
+
+/// The keyboard sends the whole text; the field takes it as one change and may tidy it.
+fn Page.edited(mut s: dots.android.Page, ev: ui.engine.HostEvent, data: [u8]) {
+    let id = s.typing
+    if id.is_none() { return }
+    let old = s.editor.value.len()
+    if !s.editor.receive(id, ev, data) { return }
+    let change = ui.FieldChange { operation: .Paste, selection: ui.doc.Selection { anchor: 0, caret: old }, text: s.editor.value.clone(), time_ns: ev.t_ns }
+    let _ = s.surface.inner.window.edit_field_with(mut s.app, id, change, dots.view.draw, on)
+}
+
+/// A key without a letter.
+fn Page.press(mut s: dots.android.Page, code: i32, now_ns: u64) {
+    ui.android.route_with(mut s.surface.inner.window, mut s.app, ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0u32, a: code, b: 0, t_ns: now_ns }, dots.view.draw, on)
+}
+
+@export("blood_android_editor")
+pub fn editor(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Page>(handle) else { return 0 }
+    defer { std.hot.box_put<Page>(handle, move s) }
+    if s.typing.is_none() { return 0 }
+    let len = out.len()
+    s.editor.write(s.surface, s.typing, mut out[0u64..len])
+}
+
+/// What the View should do next: draw again, keep the saved match fresh, give us the Back button.
+fn Page.wishes(mut s: dots.android.Page, handle: u64) -> u32 needs { ui.AndroidViewHost } {
+    let moves = s.app.screen.play.game.moves.len()
+    let over = s.app.screen.is_over()
+    let changed = moves != s.saved_moves || over != s.saved_end
+    s.saved_moves = moves
+    s.saved_end = over
+    let flags = s.surface.view_requests(handle, if s.typing.is_none() { 0u32 } else { 1u32 }, changed)
+    if s.app.has_back() { flags = flags | ui.android.REQ_BACK }
+    if s.app.screen.idle < REST || s.app.is_moving() { return flags | ui.android.REQ_WANTS_FRAME }
+    ui.AndroidViewHost.set_wake_delay(handle, REST_FRAME_NS)
+    flags & (0xFFFF_FFFFu32 ^ ui.android.REQ_WANTS_FRAME)
+}
+
+/// The first match of the day gets its pens from the clock.
+fn Page.shuffle(mut s: dots.android.Page, now_ns: u64) {
+    let seed = now_ns / 1000 % 1000003 + 1
+    let app = dots.view.App.new(seed)
+    app.screen.touching = true
+    app.screen.w = s.app.screen.w
+    app.screen.h = s.app.screen.h
+    app.screen.insets = s.app.screen.insets
+    app.system_dark = s.app.system_dark
+    s.app = move app
+}
+
+fn Page.advance(mut s: dots.android.Page, now_ns: u64) {
+    let dt = if s.last_ns == 0 || now_ns <= s.last_ns { 0.0 } else { std.num.min<f32>((now_ns - s.last_ns).to_f32() / 1000000000.0, LONGEST) }
+    s.last_ns = now_ns
+    s.app.frame(dt)
+    s.surface.inner.window.prefer(if s.app.calm() { .Reduced } else { .Full })
+    s.app.screen.touch.follow(s.surface.inner.window)
+    ui.android.route_with(mut s.surface.inner.window, mut s.app, ui.engine.HostEvent { kind: ui.engine.EV_TICK, mods: 0u32, a: 0, b: 0, t_ns: now_ns }, dots.view.draw, on)
+}

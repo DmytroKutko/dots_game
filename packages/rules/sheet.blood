@@ -1,0 +1,36 @@
+/// The sheet: points where the lines of squared paper cross.
+/// A point is one number, `y * w + x`. Directions go clockwise: 0 E, 1 SE, 2 S, 3 SW, 4 W, 5 NW, 6 N, 7 NE.
+namespace dots.rules
+
+@derive(Copy, Eq, Show) pub struct Sheet { pub w: u64, pub h: u64 }
+
+pub fn Sheet.small() -> dots.rules.Sheet { Sheet { w: 16, h: 12 } }
+pub fn Sheet.medium() -> dots.rules.Sheet { Sheet { w: 24, h: 16 } }
+pub fn Sheet.large() -> dots.rules.Sheet { Sheet { w: 32, h: 24 } }
+
+pub fn Sheet.points(s: dots.rules.Sheet) -> u64 { s.w * s.h }
+pub fn Sheet.at(s: dots.rules.Sheet, x: u64, y: u64) -> u64 { y * s.w + x }
+pub fn Sheet.x(s: dots.rules.Sheet, at: u64) -> u64 { at % s.w }
+pub fn Sheet.y(s: dots.rules.Sheet, at: u64) -> u64 { at / s.w }
+
+/// The next point in direction `d`, or `.None` past the edge of the paper.
+pub fn Sheet.near(s: dots.rules.Sheet, at: u64, d: u64) -> Option<u64> {
+    let east = d < 2 || d == 7
+    let west = d >= 3 && d <= 5
+    let south = d >= 1 && d <= 3
+    let north = d >= 5
+    let x = s.x(at)
+    let y = s.y(at)
+    if (east && x + 1 == s.w) || (west && x == 0) || (south && y + 1 == s.h) || (north && y == 0) { return .None }
+    let to = at
+    if east { to += 1 }
+    if south { to += s.w }
+    if west { to -= 1 }
+    if north { to -= s.w }
+    .Some(to)
+}
+
+/// The square between `at` and its diagonal neighbour (`d` is odd), named by its top left point.
+fn Sheet.square(s: dots.rules.Sheet, at: u64, d: u64) -> u64 {
+    match d { 1 => at, 3 => at - 1, 5 => at - s.w - 1, _ => at - s.w }
+}

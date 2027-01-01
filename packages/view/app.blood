@@ -1,0 +1,574 @@
+/// The whole game on one device: which screen is open, what has been chosen, and how the features talk to
+/// each other. Rules live in `dots.match`, talk with the server in `dots.online`, choices in `dots.settings`.
+///
+/// The host calls `hear` and `frame`, draws with `draw`, and after every frame carries out what it finds in
+/// `settings.take()` and `requests`.
+namespace dots.view
+
+/// Choices on the two screens before a match.
+pub struct Setup {
+    /// 0 small, 1 medium, 2 large.
+    pub sheet: u64 = 1
+    /// Players at this device.
+    pub count: u64 = 2
+    pub names: Vec<str> = ["", "", "", ""]
+    pub bots: u64 = 1
+    pub levels: [u64; 3] = [1, 1, 1]
+}
+
+pub struct App {
+    /// The match on the table, and everything that belongs to the window.
+    pub screen: dots.view.Screen
+    pub page: dots.view.Page = .Menu
+    /// Where the rules, the settings and the name return to.
+    priv back: dots.view.Page = .Menu
+    /// The screen that opens when the ink has covered this one.
+    priv next: Option<dots.view.Page> = .None
+    /// The match that starts then.
+    priv deal: Option<dots.match.Table> = .None
+    /// Seconds this screen has been open.
+    pub since: f32 = 0.0
+    pub setup: dots.view.Setup = Setup {}
+    pub settings: dots.store.Store<dots.settings.State, dots.settings.Effect>
+    pub online: dots.store.Store<dots.online.State, dots.online.Effect>
+    /// For the host to send, in order.
+    pub requests: Vec<dots.online.Request> = []
+    /// The system's wishes; the settings may say otherwise.
+    pub system_dark: bool = false
+    pub system_calm: bool = false
+    pub system_lang: dots.l10n.Lang = .Uk
+    /// Texts being typed.
+    pub nick: str = ""
+    pub code: str = ""
+    pub seek: str = ""
+    /// Where this game opens in a browser; empty when it does not.
+    pub place: str = ""
+    /// For the host to put on the clipboard.
+    pub copying: Option<str> = .None
+    /// The room of a link that led here, until the player gets there.
+    priv calling: str = ""
+    /// Where the player was going when the game asked for a name.
+    priv after_nick: dots.view.Page = .Menu
+    /// What of the match with the server is already on the sheet.
+    priv steps: Vec<dots.online.Step> = []
+    priv watched: str = ""
+    priv known_invites: u64 = 0
+    /// The result of the match has been shown, and how long ago it ended.
+    priv seen: bool = true
+    priv over_for: f32 = 0.0
+    pub toast: str = ""
+    priv toast_left: f32 = 0.0
+    /// The match that plays itself beside the menu.
+    pub demo: dots.match.State
+    pub demo_sheet: dots.view.sheet.Sheet
+    priv demo_rest: f32 = 0.0
+    priv roomless: f32 = 0.0
+    /// An empty sheet of the size being chosen.
+    pub blank: dots.match.State
+    pub blank_sheet: dots.view.sheet.Sheet = dots.view.sheet.Sheet.new()
+    priv rng: u64
+}
+
+/// How long the last capture may play before the result.
+const LAST_LOOK: f32 = 1.5
+const TOAST: f32 = 3.2
+/// A double click on the button that led here must not press what is under it now.
+const ARRIVAL: f32 = 0.3
+
+/// `seed`: any number, different every time the game starts.
+pub fn App.new(seed: u64) -> dots.view.App {
+    let demo = opening()
+    let sheet = dots.view.sheet.Sheet.new()
+    sheet.reset(demo.game)
+    let screen = Screen.new(dots.match.State.new(dots.rules.Sheet.medium(), ["", ""], seed))
+    screen.apart = true
+    App { screen, settings: dots.store.Store.new(dots.settings.State {}), online: dots.store.Store.new(dots.online.State.new()), demo, demo_sheet: sheet, blank: dots.match.State.new(dots.rules.Sheet.medium(), ["", ""], 1), rng: seed }
+}
+
+/// The player's choices from the last time. Who has an account already goes online at once: friends see
+/// them, and an unfinished match opens by itself.
+pub fn App.adopt(mut a: dots.view.App, move settings: dots.settings.Settings) {
+    let had = !settings.session.is_empty()
+    a.setup.names[0] = settings.name.clone()
+    a.nick = settings.name.clone()
+    a.settings.send(dots.settings.Event.Loaded(move settings), dots.settings.reduce)
+    if had { a.sign_in() }
+}
+
+/// Continues a match saved by `save`.
+pub fn App.restore(mut a: dots.view.App, data: [u8]) -> bool {
+    let .Some(play) = move dots.match.State.open(data) else { return false }
+    a.screen.open(move play)
+    a.arrive(.Match)
+    a.seen = a.screen.is_over()
+    true
+}
+
+/// The match on this device as bytes, or nothing.
+pub fn App.save(a: dots.view.App) -> Vec<u8> {
+    match a.page { .Match | .Leave | .Result => a.screen.play.save(), .Rules | .Settings if a.back == .Match => a.screen.play.save(), _ => [] }
+}
+
+pub fn App.dark(a: dots.view.App) -> bool { match a.settings.state.settings.theme { .System => a.system_dark, .Light => false, .Dark => true } }
+pub fn App.lang(a: dots.view.App) -> dots.l10n.Lang { a.settings.state.settings.language ?? a.system_lang }
+/// The name of the game, for the window.
+pub fn App.title(a: dots.view.App) -> str { a.lang().say(.Title) }
+
+fn App.tr(a: dots.view.App, w: dots.l10n.Word) -> str { a.screen.lang.say(w) }
+fn App.fill(a: dots.view.App, w: dots.l10n.Word, x: str) -> str { a.screen.lang.fill(w, x) }
+pub fn App.calm(a: dots.view.App) -> bool { match a.settings.state.settings.effects { .System => a.system_calm, .Full => false, .Calm => true } }
+
+/// Entrance progress of the i-th element.
+fn App.t(a: dots.view.App, i: u64) -> f32 { if a.screen.calm { 1.0 } else { dots.view.motion.stagger(a.since, i) } }
+
+/// The clock of breathing markers.
+fn App.breath(a: dots.view.App) -> f32 { if a.screen.calm { 0.0 } else { a.screen.now } }
+
+/// Whether the system's Back button has something to do in the game.
+pub fn App.has_back(a: dots.view.App) -> bool { a.page != .Menu || a.next.is_some() }
+
+/// Whether a finger moves the sheet; on other screens it scrolls.
+pub fn App.on_sheet(a: dots.view.App, x: f32, y: f32) -> bool {
+    if a.page != .Match { return false }
+    let s = a.screen.area()
+    x >= s.x && y >= s.y && x < s.x + s.w && y < s.y + s.h
+}
+
+/// Whether something on the screen is on its way; otherwise a host may draw less often.
+pub fn App.is_moving(a: dots.view.App) -> bool { a.next.is_some() || a.since < 2.0 || a.toast_left > 0.0 || a.page == .Match && !a.screen.play.is_mine() }
+
+/// Letters of the text fields on the open screen, for a host that lays the system's own field over ours.
+pub fn App.field_size(a: dots.view.App) -> f32 { match a.page { .Local => 19.0, .Friends => 24.0, _ => 20.0 } }
+
+/// What this player is called where no server is needed.
+fn App.me(a: dots.view.App) -> str { let n = a.settings.state.settings.name; if n.is_empty() { a.tr(.Player) } else { n.clone() } }
+
+/// An offer to finish that waits for this player's answer.
+fn App.asked(a: dots.view.App) -> Option<u64> {
+    let .Some(m) = a.online.state.live else { return .None }
+    let .Some(o) = m.offer else { return .None }
+    if o.seat == m.seat || o.accepted[m.seat] || m.ending != .Going { .None } else { .Some(o.seat) }
+}
+
+fn App.say(mut a: dots.view.App, move s: str) {
+    a.toast = move s
+    a.toast_left = TOAST
+}
+
+/// How far the message has come in, 0..1.
+fn App.toast_shown(a: dots.view.App) -> f32 { dots.view.motion.ease_out(std.num.min<f32>((TOAST - a.toast_left) / 0.3, a.toast_left / 0.3)) }
+
+@overflow(wrap)
+fn App.roll(mut a: dots.view.App) -> u64 {
+    a.rng = a.rng * 6364136223846793005 + 1442695040888963407
+    a.rng >> 20
+}
+
+// ---- Screens -----------------------------------------------------------------------------------
+
+/// Leaves for another screen: ink covers this one from the place of the click.
+pub fn App.go(mut a: dots.view.App, to: dots.view.Page) {
+    if to == a.page && a.deal.is_none() { return }
+    if (to == .Rules || to == .Settings) && a.page != .Nickname && a.page != .Language { a.back = a.page }
+    a.next = .Some(to)
+    let away = a.screen.mx < 0.0 || a.screen.my < 0.0
+    let (x, y) = if away { (a.screen.w * 0.5, a.screen.h * 0.5) } else { (a.screen.mx, a.screen.my) }
+    a.screen.ink.cover(x, y, a.screen.pen(), a.screen.palette().bg)
+}
+
+/// Opens a screen at once, for pictures.
+pub fn App.show(mut a: dots.view.App, page: dots.view.Page) {
+    a.arrive(page)
+    a.seen = true
+}
+
+/// The window is covered: change the screen.
+fn App.arrive(mut a: dots.view.App, to: dots.view.Page) {
+    a.next = .None
+    let deal = std.mem.replace(mut a.deal, .None)
+    if move deal is .Some(table) {
+        let seed = a.roll()
+        a.screen.open(dots.match.State.seated(move table, seed))
+        a.seen = false
+    }
+    a.screen.sheet.leave()
+    a.page = to
+    a.since = 0.0
+    a.over_for = 0.0
+    a.screen.now = 0.0
+    a.screen.apart = to != .Match
+    if to == .Bots || to == .Local { a.unroll() }
+    if to == .Menu { a.screen.offered = .None }
+}
+
+/// Shows an empty sheet of the chosen size; its lines draw on anew.
+fn App.unroll(mut a: dots.view.App) {
+    a.blank = dots.match.State.new(sheet_at(a.setup.sheet), ["", ""], 1)
+    a.blank_sheet.reset(a.blank.game)
+}
+
+fn App.escape(mut a: dots.view.App) {
+    a.calling = ""
+    match a.page {
+        .Menu => {}
+        .Bots | .Local | .Friends => a.go(.Menu)
+        .Result => a.leave_result()
+        .Match => { if a.screen.offered.is_some() { a.screen.hear(.Cancel) } else { a.go(if a.screen.is_over() { .Result } else { .Leave }) } }
+        .Leave => a.go(.Match)
+        .Rules | .Settings => { let back = a.back; a.go(if back == .Rules || back == .Settings { .Menu } else { back }) }
+        .Language => a.go(.Settings)
+        .Nickname => a.go(if a.after_nick == .Settings { .Settings } else { .Menu })
+        .Search => { a.net(.SearchStopped); a.go(.Menu) }
+        .Room => { a.net(.RoomLeft); a.go(.Friends) }
+    }
+}
+
+fn App.leave_result(mut a: dots.view.App) {
+    a.net(.MatchLeft)
+    a.steps = []
+    a.go(.Menu)
+}
+
+/// Opens a screen that needs the server, by way of the name if there is none yet.
+fn App.online_to(mut a: dots.view.App, to: dots.view.Page) {
+    a.sign_in()
+    a.net(.TroubleSeen)
+    if a.settings.state.settings.name.is_empty() || a.online.state.account == .Nameless {
+        a.after_nick = to
+        a.go(.Nickname)
+        return
+    }
+    if to == .Search { a.net(.QuickAsked) }
+    a.go(to)
+}
+
+/// A link to a room opened the game.
+pub fn App.called(mut a: dots.view.App, code: str) {
+    let tidy = tidy_code(code)
+    if tidy.len() != 6 { return }
+    a.calling = move tidy
+    a.online_to(.Friends)
+}
+
+/// Whether the host could put the invitation on the clipboard.
+pub fn App.copied(mut a: dots.view.App, done: bool) {
+    a.say(if !done { a.tr(.CopyFailed) } else if a.place.is_empty() { a.tr(.CodeCopied) } else { a.tr(.LinkCopied) })
+}
+
+fn App.sign_in(mut a: dots.view.App) {
+    let (session, name) = (a.settings.state.settings.session.clone(), a.settings.state.settings.name.clone())
+    let seed = a.roll()
+    a.net(.Opened { session, name, seed })
+}
+
+// ---- Messages ----------------------------------------------------------------------------------
+
+pub fn App.hear(mut a: dots.view.App, move msg: dots.view.Msg) {
+    // While the ink closes over a screen its buttons are already dead.
+    if a.next.is_some() { if msg is .Splash { x, y } { a.screen.hear(.Splash { x, y }) }; return }
+    let settled = a.since >= ARRIVAL
+    match move msg {
+        .Go(to) => {
+            if to == .Nickname { a.after_nick = a.page; a.nick = a.settings.state.settings.name.clone(); a.sign_in() }
+            if to == .Menu && a.page == .Result { a.leave_result() } else if to == .Friends { a.online_to(.Friends) } else { a.go(to) }
+        }
+        .Back => a.escape()
+        .PickSheet(i) => {
+            let size = std.num.min<u64>(i, 2)
+            if size != a.setup.sheet { a.setup.sheet = size; a.unroll() }
+        }
+        .PickCount(n) => { a.setup.count = std.num.clamp<u64>(n, 2, 4) }
+        .PickBots(n) => { a.setup.bots = std.num.clamp<u64>(n, 1, 3) }
+        .PickLevel { bot, level } => { if bot < 3 { a.setup.levels[bot] = std.num.min<u64>(level, 2) } }
+        .PlayerNamed { seat, text } => { if seat < 4 { a.setup.names[seat] = dots.settings.typing(text) } }
+        .StartBots => { if settled { a.start_bots() } }
+        .StartLocal => {
+            let names: Vec<str> = []
+            for i in 0..a.setup.count {
+                let name = dots.settings.tidy(a.setup.names[i])
+                names.push(if name.is_empty() { a.fill(.PlayerN, "${i + 1}") } else { move name })
+            }
+            a.deal = .Some(dots.match.Table { sheet: sheet_at(a.setup.sheet), names })
+            a.go(.Match)
+        }
+        .Rematch => {
+            if !settled { return }
+            if a.screen.play.is_online() { a.leave_result(); a.next = .None; a.online_to(.Search); return }
+            a.deal = .Some(dots.match.Table { sheet: a.screen.play.game.position.sheet, names: a.screen.play.names.clone(), seats: a.screen.play.seats })
+            a.go(.Match)
+        }
+        .OfferFinish => { if settled { a.offer() } }
+        .Reply(yes) => { a.net(.Replied(yes)); a.go(.Match) }
+        .GiveUp => { if settled { a.give_up() } }
+        .Quick => a.online_to(.Search)
+        .StopSearch => a.escape()
+        .Nick(text) => { a.nick = dots.settings.typing(text); a.net(.TroubleSeen) }
+        .KeepNick => {
+            a.nick = dots.settings.tidy(a.nick)
+            if a.nick.is_empty() || a.online.state.is_busy() && a.online.state.account != .Entering { return }
+            if a.nick == a.online.state.name { a.named() } else { a.net(.Named(a.nick.clone())) }
+        }
+        // The field keeps exactly what was typed: a keyboard loses letters when its text changes under it.
+        .Code(text) => { a.code = if text.len() > LONGEST_LINK { tidy_code(text) } else { move text }; a.net(.TroubleSeen) }
+        .EnterRoom => { let code = tidy_code(a.code); if code.len() == 6 { a.net(.RoomEntered(move code)) } }
+        .Accept(code) => a.net(.RoomEntered(move code))
+        .Decline(code) => a.net(.InviteDeclined(move code))
+        .CreateRoom => a.net(.RoomAsked(sheet_at(a.setup.sheet)))
+        .Seek(text) => { a.seek = dots.settings.typing(text); a.net(.TroubleSeen) }
+        .InviteSought => { if !a.seek.is_empty() { a.net(.Invited(dots.settings.tidy(a.seek))); a.seek = "" } }
+        .Invite(name) => a.net(.Invited(move name))
+        .RoomSheet(i) => { a.setup.sheet = std.num.min<u64>(i, 2); a.net(.SheetPicked(sheet_at(i))) }
+        .StartRoom => a.net(.RoomStarted)
+        .CopyInvite => { if a.online.state.room is .Some(r) { a.copying = .Some(invitation(a.place, r.code)) } }
+        .PickTheme(i) => a.settings.send(dots.settings.Event.ThemePicked(match i { 0 => .System, 1 => .Light, _ => .Dark }), dots.settings.reduce)
+        .PickEffects(i) => a.settings.send(dots.settings.Event.EffectsPicked(match i { 0 => .System, 1 => .Full, _ => .Calm }), dots.settings.reduce)
+        .PickLanguage(i) => a.settings.send(dots.settings.Event.LanguagePicked(if i == 0 { .None } else { .Some(dots.l10n.ALL[std.num.min<u64>(i - 1, 6)]) }), dots.settings.reduce)
+        // Whatever is pressed on the sheet.
+        other => {
+            let playing = a.page == .Match
+            if !playing && !(other is .Splash { .. }) { return }
+            // A click that led here ends over the sheet.
+            if playing && !settled && other is .SheetDown { .. } { return }
+            let before = a.screen.play.game.moves.len()
+            a.screen.hear(move other)
+            let moves = a.screen.play.game.moves.len()
+            if moves > before && a.screen.play.is_online() {
+                let at = a.screen.play.game.moves[moves - 1]
+                let seat = if a.online.state.live is .Some(m) { m.seat } else { 0 }
+                a.steps.push(dots.online.Step { seat, what: .Place(at) })
+                a.net(.Placed(at))
+            }
+        }
+    }
+}
+
+fn App.start_bots(mut a: dots.view.App) {
+    let names: Vec<str> = [a.me()]
+    let seats: [dots.match.Seat; 4] = [.Human, .Human, .Human, .Human]
+    for i in 0..a.setup.bots {
+        names.push(if a.setup.bots == 1 { a.tr(.Bot) } else { a.fill(.BotN, "${i + 1}") })
+        seats[i + 1] = .Bot(match a.setup.levels[i] { 0 => .Easy, 1 => .Medium, _ => .Hard })
+    }
+    a.deal = .Some(dots.match.Table { sheet: sheet_at(a.setup.sheet), names, seats })
+    a.go(.Match)
+}
+
+fn App.offer(mut a: dots.view.App) {
+    if a.screen.play.is_online() {
+        a.net(.Offered)
+        a.say(a.tr(.OfferSent))
+        a.go(.Match)
+        return
+    }
+    a.screen.tell(.Offered)
+    if a.screen.is_over() { a.go(.Result); a.seen = true; return }
+    if a.screen.play.refused is .Some(seat) { a.say(a.fill(.Refuses, a.screen.play.names[seat])) }
+    a.go(.Match)
+}
+
+fn App.give_up(mut a: dots.view.App) {
+    if a.screen.play.is_online() {
+        // Who is out already may stop watching.
+        if a.screen.play.speaker().is_none() { a.leave_result(); return }
+        a.net(.Surrendered)
+        a.go(.Match)
+        return
+    }
+    let .Some(seat) = a.screen.play.speaker() else { return }
+    a.screen.tell(.Surrendered(seat))
+    if a.screen.is_over() { a.seen = true; a.go(.Result); return }
+    a.say(a.fill(.LeavesMatch, a.screen.play.names[seat]))
+    a.go(.Match)
+}
+
+fn sheet_at(i: u64) -> dots.rules.Sheet { match i { 0 => dots.rules.Sheet.small(), 1 => dots.rules.Sheet.medium(), _ => dots.rules.Sheet.large() } }
+
+const LONGEST_LINK: u64 = 200
+
+/// What a friend gets: a link that opens the room in a browser, or the bare code.
+fn invitation(place: str, code: str) -> str { if place.is_empty() { code.clone() } else { "$place#$code" } }
+
+/// Codes have six Latin letters and digits; small letters, spaces and dashes do not matter. A whole link
+/// may be pasted too: its code comes after the `#`.
+fn tidy_code(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for i in 0..text.len() { if text.byte(i) == 35u8 { from = i + 1 } }
+    for i in from..text.len() {
+        let c = text.byte(i)
+        let up = if c >= 97u8 && c <= 122u8 { c - 32u8 } else { c }
+        if out.len() < 6 && (up >= 65u8 && up <= 90u8 || up >= 48u8 && up <= 57u8) { out.push_char(std.text.Char(up.to_u32())) }
+    }
+    out
+}
+
+// ---- The server --------------------------------------------------------------------------------
+
+/// The answer to one of `requests`.
+pub fn App.answered(mut a: dots.view.App, id: u64, status: u64, body: str) { a.net(.Answered { id, status, body: body.clone() }) }
+
+fn App.net(mut a: dots.view.App, move event: dots.online.Event) {
+    a.online.send(move event, dots.online.reduce)
+    for effect in move a.online.take() {
+        match move effect {
+            .Ask(request) => a.requests.push(move request)
+            .Keep { session, name } => {
+                if a.setup.names[0].is_empty() { a.setup.names[0] = name.clone() }
+                a.settings.send(dots.settings.Event.Signed { session, name }, dots.settings.reduce)
+            }
+        }
+    }
+}
+
+/// The name has been accepted.
+fn App.named(mut a: dots.view.App) {
+    let to = a.after_nick
+    if to == .Search { a.net(.QuickAsked) }
+    a.go(to)
+}
+
+/// Seconds without a room and without a match before the room counts as closed.
+const ROOM_GONE: f32 = 3.0
+
+/// Follows what the server says: names, rooms, matches.
+fn App.follow(mut a: dots.view.App, dt: f32) {
+    a.net(.Waited(dt))
+    a.screen.lost = a.online.state.lost
+    if a.online.state.live is .Some(m) { a.screen.left = m.left }
+    if a.next.is_some() { return }
+    let state = a.online.state.account
+    if a.page == .Nickname && state == .Ready && a.online.state.name == a.nick && !a.nick.is_empty() && a.online.state.trouble.is_none() && !a.online.state.is_busy() && a.since > 0.4 { a.named(); return }
+    if state == .Nameless && (a.page == .Search || a.page == .Friends || a.page == .Room) { a.after_nick = if a.page == .Search { .Search } else { .Friends }; a.go(.Nickname); return }
+    if a.page == .Friends && state == .Ready && !a.calling.is_empty() {
+        a.code = std.mem.replace(mut a.calling, "")
+        a.net(.RoomEntered(a.code.clone()))
+    }
+    if a.page == .Friends && a.online.state.room.is_some() { a.go(.Room); return }
+    // A room also goes away when its match starts, and the match is known only a moment later.
+    a.roomless = if a.page == .Room && a.online.state.room.is_none() && a.online.state.live.is_none() && !a.online.state.is_busy() { a.roomless + dt } else { 0.0 }
+    if a.roomless > ROOM_GONE {
+        a.say(a.tr(.RoomClosed))
+        a.go(.Friends)
+        return
+    }
+    let invites = a.online.state.invites.len()
+    if invites > a.known_invites && a.page == .Menu { a.say(a.fill(.InvitesToRoom, a.online.state.invites[0].from)) }
+    a.known_invites = invites
+    a.follow_match()
+}
+
+/// Brings the sheet to what the server knows. This player's own last dot may be ahead of it.
+fn App.follow_match(mut a: dots.view.App) {
+    let .Some(known) = a.online.state.live else { return }
+    let m = known.clone()
+    if m.id != a.watched {
+        a.watched = m.id.clone()
+        // A match that ended while nobody looked is not worth opening.
+        if m.ending != .Going { return }
+        a.replay(m)
+        a.seen = false
+        a.go(.Match)
+        return
+    }
+    if !a.screen.play.is_online() { return }
+    let same = true
+    for i in 0..std.num.min<u64>(a.steps.len(), m.steps.len()) { if a.steps[i] != m.steps[i] { same = false } }
+    let ahead = a.steps.len() > m.steps.len()
+    if !same || ahead && a.online.state.pending.is_none() { a.replay(m); return }
+    for i in a.steps.len()..m.steps.len() {
+        a.steps.push(m.steps[i])
+        a.screen.tell(event_of(m.steps[i]))
+    }
+    if m.ending != .Going && !a.screen.is_over() { a.screen.tell(.Finished) }
+    if a.page == .Match && a.asked().is_some() { a.go(.Leave) }
+    if a.page == .Leave && a.screen.is_over() { a.go(.Match) }
+}
+
+fn App.replay(mut a: dots.view.App, m: dots.online.Live) {
+    let seats: [dots.match.Seat; 4] = [.Away, .Away, .Away, .Away]
+    seats[m.seat] = .Human
+    let play = dots.match.State.seated(dots.match.Table { sheet: m.sheet, names: m.names.clone(), seats }, 1)
+    play.pens = [0, 1, 2, 3]
+    for step in m.steps { dots.match.reduce(mut play, event_of(step)) }
+    a.steps = m.steps.clone()
+    a.screen.open(move play)
+}
+
+/// A timeout is reported by anybody but always means the player to move.
+fn event_of(step: dots.online.Step) -> dots.match.Event {
+    match step.what { .Place(at) => .Placed(at), .Surrender => .Surrendered(step.seat), .Timeout => .RanOut }
+}
+
+// ---- Time --------------------------------------------------------------------------------------
+
+/// Advances everything by `dt` seconds.
+pub fn App.frame(mut a: dots.view.App, dt: f32) {
+    a.screen.dark = a.dark()
+    a.screen.lang = a.lang()
+    a.screen.calm = a.calm()
+    a.since += dt
+    a.toast_left = std.num.max<f32>(a.toast_left - dt, 0.0)
+    a.screen.frame(dt)
+    a.follow(dt)
+    if a.screen.ink.covered && a.next is .Some(to) { a.arrive(to) }
+    if a.page != .Match { a.watch_demo(dt) }
+    if a.screen.is_over() && !a.seen && a.page == .Match {
+        a.over_for += dt
+        if a.over_for >= LAST_LOOK && a.next.is_none() {
+            a.seen = true
+            a.count_win()
+            a.go(.Result)
+        }
+    }
+}
+
+/// A win counts when one person plays at this device: otherwise nobody knows whose it is.
+fn App.count_win(mut a: dots.view.App) {
+    if a.screen.play.people() != 1 { return }
+    let best = a.screen.play.game.winners()
+    if best.len() == 1 && a.screen.play.seats[best[0]] == .Human { a.settings.send(dots.settings.Event.Won, dots.settings.reduce) }
+}
+
+/// The position on the sheet of the design's menu, as points of a 24 by 16 sheet in the order of play.
+const OPENING: [u64; 57] = [
+    232, 103, 86, 268, 233, 104, 63, 221, 76, 127, 193, 246, 116, 82, 218, 271
+    154, 107, 294, 272, 179, 132, 319, 249, 229, 208, 320, 226, 102, 209, 297, 111
+    79, 234, 308, 112, 80, 259, 285, 212, 105, 282, 244, 237, 128, 257, 269, 260
+    151, 256, 292, 333, 126, 231, 267, 290, 204
+]
+
+fn opening() -> dots.match.State {
+    let seats: [dots.match.Seat; 4] = [.Bot(.Medium), .Bot(.Medium), .Bot(.Medium), .Bot(.Medium)]
+    let s = dots.match.State.seated(dots.match.Table { sheet: dots.rules.Sheet.medium(), names: ["", "", "", ""], seats }, 7)
+    s.pens = [0, 1, 2, 3]
+    for at in OPENING { dots.match.reduce(mut s, .Placed(at)) }
+    s
+}
+
+/// The match beside the menu plays without hurry and starts over when little of the sheet is left.
+fn App.watch_demo(mut a: dots.view.App, dt: f32) {
+    let m = a.demo.game
+    let full = m.ending.is_some() || m.position.free * 4 < m.position.sheet.points()
+    if full {
+        a.demo_rest += dt
+        if a.demo_rest > 5.0 {
+            // A clean page slides over the old match, then the next one is drawn on it.
+            a.demo_sheet.wiped += dt / 0.8
+            if a.demo_sheet.wiped >= 1.0 {
+                a.demo = opening()
+                a.demo_sheet.reset(a.demo.game)
+                a.demo_rest = 0.0
+            }
+        }
+    } else {
+        let before = m.moves.len()
+        dots.match.reduce(mut a.demo, .Waited { seconds: dt * 0.5, work: a.screen.work / 4 })
+        if a.demo.game.moves.len() > before { a.demo_sheet.on_placed(a.demo.game) }
+    }
+    if a.page == .Bots || a.page == .Local {
+        a.blank_sheet.quiet = true
+        a.blank_sheet.tick(a.blank.game, dt)
+    }
+    a.demo_sheet.quiet = true
+    a.demo_sheet.tick(a.demo.game, dt)
+}

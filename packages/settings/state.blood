@@ -1,0 +1,78 @@
+namespace dots.settings
+
+pub const NAME_MAX: u64 = 20
+
+pub struct State { pub settings: dots.settings.Settings = Settings {} }
+
+pub enum Event {
+    /// What the device has kept from the last time.
+    Loaded(dots.settings.Settings)
+    ThemePicked(dots.settings.Theme)
+    EffectsPicked(dots.settings.Effects)
+    LanguagePicked(Option<dots.l10n.Lang>)
+    /// The server has given this device an account or a name.
+    Signed { session: str, name: str }
+    Won
+}
+
+@derive(Eq, Show) pub enum Effect { Save(dots.settings.Settings) }
+
+pub fn reduce(mut s: dots.settings.State, move event: dots.settings.Event) -> Vec<dots.settings.Effect> {
+    match move event {
+        .Loaded(settings) => { s.settings = move settings; return [] }
+        .ThemePicked(theme) => {
+            if s.settings.theme == theme { return [] }
+            s.settings.theme = theme
+        }
+        .EffectsPicked(effects) => {
+            if s.settings.effects == effects { return [] }
+            s.settings.effects = effects
+        }
+        .LanguagePicked(language) => {
+            if s.settings.language == language { return [] }
+            s.settings.language = language
+        }
+        .Signed { session, name } => {
+            if s.settings.name == name && s.settings.session == session { return [] }
+            s.settings.name = move name
+            s.settings.session = move session
+        }
+        .Won => { s.settings.wins += 1 }
+    }
+    [.Save(s.settings.clone())]
+}
+
+/// One line without control or invisible characters, outer spaces or double spaces, at most `NAME_MAX`
+/// characters. Names are unique online, so two different names must never look the same because of them.
+pub fn tidy(name: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    // A space is added only when a letter follows it.
+    let space = false
+    for c in name.chars() {
+        if c < 32u32 || (c >= 127u32 && c < 160u32) || is_invisible(c) { continue }
+        if std.text.is_whitespace(c) {
+            space = n > 0
+            continue
+        }
+        if n + (if space { 2 } else { 1 }) > NAME_MAX { break }
+        if space { out.push_char(std.text.Char(32u32)); n += 1 }
+        out.push_char(c)
+        n += 1
+        space = false
+    }
+    out
+}
+
+/// A name while it is being typed: a space at the end stays, because a word may follow it.
+pub fn typing(name: str) -> str {
+    let out = tidy(name)
+    let n: u64 = 0
+    for _ in out.chars() { n += 1 }
+    if n == 0 || n >= NAME_MAX || !name.ends_with(" ") { out } else { "$out " }
+}
+
+/// Joiners, direction marks, soft hyphen, blank letters and the like.
+fn is_invisible(c: std.text.Char) -> bool {
+    c == 0xADu32 || c == 0x34Fu32 || c == 0x61Cu32 || c == 0x115Fu32 || c == 0x1160u32 || c == 0x2800u32 || c == 0x3164u32 || c == 0xFEFFu32 || c == 0xFFA0u32 || (c >= 0x180Bu32 && c <= 0x180Fu32) || (c >= 0x200Bu32 && c <= 0x200Fu32) || (c >= 0x202Au32 && c <= 0x202Eu32) || (c >= 0x2060u32 && c <= 0x206Fu32) || (c >= 0xFE00u32 && c <= 0xFE0Fu32) || (c >= 0xE0000u32 && c <= 0xE0FFFu32)
+}

@@ -1,0 +1,30 @@
+/// Settings as the text that a device keeps.
+namespace dots.bridge
+
+/// The text's own shape, so that renaming a field in the domain never breaks what has been kept.
+@derive(std.Json) struct SettingsDto { name: str = "", session: str = "", wins: u64 = 0, theme: str = "system", effects: str = "system", language: str = "system" }
+
+fn write_settings(s: dots.settings.Settings) -> str {
+    std.json.encode(SettingsDto {
+        name: s.name.clone()
+        session: s.session.clone()
+        wins: s.wins
+        theme: match s.theme { .System => "system", .Light => "light", .Dark => "dark" }
+        effects: match s.effects { .System => "system", .Full => "full", .Calm => "calm" }
+        language: if s.language is .Some(l) { l.code() } else { "system" }
+    })
+}
+
+/// Settings that cannot be read must not keep anybody from playing: they become the defaults, and so do
+/// words from a newer version that mean nothing here.
+fn read_settings(text: str) -> dots.settings.Settings {
+    let d = try { std.json.decode<SettingsDto>(text)? } catch { std.json.Bad { .. } => SettingsDto {} }
+    dots.settings.Settings {
+        name: dots.settings.tidy(d.name)
+        session: d.session.clone()
+        wins: d.wins
+        theme: match d.theme { "light" => .Light, "dark" => .Dark, _ => .System }
+        effects: match d.effects { "full" => .Full, "calm" => .Calm, _ => .System }
+        language: dots.l10n.of_tag(d.language)
+    }
+}

@@ -1,0 +1,189 @@
+name: Publish
+
+# Runs for a release, which is a merge into main: builds the games, updates the server, then gives out the
+# games that need it. Nothing is changed for the players until everything has been built.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never two at once, and never stopped halfway through a migration.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  ready:
+    name: Ready for a release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Look for the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(cut -d+ -f1 VERSION)"
+          [[ -f "docs/releases/$tag.md" ]] || { echo "::error::docs/releases/$tag.md is missing"; exit 1; }
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::error::$tag is released already: raise VERSION for a new one"; exit 1
+          fi
+
+      - name: Look for the secrets
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          DEPLOYED: ${{ vars.SERVER_VERSION }}
+        run: |
+          needed="ANDROID_KEY ANDROID_KEY_PASSWORD"
+          # Without the token the server stays as it is, which is right only when nothing in it has changed.
+          if [[ -z "$SUPABASE_ACCESS_TOKEN" && "$DEPLOYED" == "$(./scripts/server-version.sh)" ]]; then
+            echo "::warning::no SUPABASE_ACCESS_TOKEN: the server has this code already and is left alone"
+          else
+            needed="$needed SUPABASE_ACCESS_TOKEN"
+          fi
+          for name in $needed; do
+            [[ -n "${!name}" ]] || { echo "::error::the secret $name is missing in the environment production"; missing=1; }
+          done
+          [[ -z "${missing:-}" ]]
+
+  windows:
+    name: Game for Windows
+    needs: ready
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/blood
+
+      - name: Build for the hosted server
+        shell: bash
+        env:
+          DOTS_ENV: prod
+          API_URL: ${{ vars.API_URL }}
+          PUBLISHABLE_KEY: ${{ vars.PUBLISHABLE_KEY }}
+          PAGE_URL: ${{ vars.PAGE_URL }}
+        run: ./scripts/build-windows.sh && ./scripts/pack-windows.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/dots-windows.zip
+
+  android:
+    name: Game for Android
+    needs: ready
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/blood
+
+      - name: Build for the hosted server
+        env:
+          DOTS_ENV: prod
+          API_URL: ${{ vars.API_URL }}
+          PUBLISHABLE_KEY: ${{ vars.PUBLISHABLE_KEY }}
+          PAGE_URL: ${{ vars.PAGE_URL }}
+        run: ./scripts/build-android.sh
+
+      # Not signed for anybody yet: the key is only in the job that makes the release.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: build/android/aligned.apk
+
+  server:
+    name: Hosted Supabase
+    needs: [windows, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    env:
+      SUPABASE_PROJECT_ID: ${{ vars.SUPABASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/blood
+
+      - name: Update the database and the functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [[ -z "$SUPABASE_ACCESS_TOKEN" ]]; then echo "The server has this code already."; exit 0; fi
+          ./scripts/deploy-server.sh
+
+  web:
+    name: Game in the browser
+    needs: server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/blood
+
+      # The address and the publishable key are not secrets: every browser receives them.
+      - name: Build for the hosted server
+        env:
+          DOTS_ENV: prod
+          API_URL: ${{ vars.API_URL }}
+          PUBLISHABLE_KEY: ${{ vars.PUBLISHABLE_KEY }}
+        run: ./scripts/build-web.sh
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+      - id: pages
+        uses: actions/deploy-pages@v4
+
+  release:
+    name: GitHub release
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: build
+          merge-multiple: true
+
+      - name: Sign the APK
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/dots.p12"' EXIT
+          base64 --decode <<< "$ANDROID_KEY" > "$RUNNER_TEMP/dots.p12"
+          ANDROID_KEY_FILE="$RUNNER_TEMP/dots.p12" ./scripts/sign-android.sh build/aligned.apk build/dots-android.apk
+
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(cut -d+ -f1 VERSION)"
+          cd build
+          sha256sum dots-windows.zip dots-android.apk > SHA256SUMS.txt
+          gh release create "$tag" dots-windows.zip dots-android.apk SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "$tag" --notes-file ../docs/releases/"$tag".md

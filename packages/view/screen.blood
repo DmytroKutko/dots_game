@@ -1,0 +1,212 @@
+/// The match screen: its state, what the player can do on it, and how it moves with time.
+namespace dots.view
+
+pub struct Screen {
+    pub play: dots.match.State
+    pub sheet: dots.view.sheet.Sheet
+    pub ink: dots.view.ink.Ink
+    pub touch: dots.view.kit.Touch
+    /// Window size and pointer, in points.
+    pub w: f32 = 1280.0
+    pub h: f32 = 800.0
+    pub mx: f32 = -100.0
+    pub my: f32 = -100.0
+    /// Around the content, for system bars and the camera of a phone.
+    pub insets: ui.Insets = ui.Insets.all(0.0)
+    pub lang: dots.l10n.Lang = .Uk
+    pub dark: bool = false
+    pub calm: bool = false
+    /// Seconds since the start and since this match appeared.
+    pub now: f32 = 0.0
+    pub since: f32 = 0.0
+    /// 0 light .. 1 dark, on its way while the theme changes.
+    pub tone: f32 = -1.0
+    /// Shown scores roll toward the real ones.
+    pub shown: [f32; 4] = [0.0; 4]
+    /// The last press came from a finger: a tap only offers a dot, and `Confirm` places it.
+    pub touching: bool = false
+    /// A finger or a button is down.
+    pub held: bool = false
+    /// The dot offered by a tap.
+    pub offered: Option<u64> = .None
+    /// Since the buttons of the bar last changed places.
+    priv bar_age: f32 = 100.0
+    /// Seconds since somebody did something.
+    pub idle: f32 = 0.0
+    priv pinch_x: f32 = 0.0
+    priv pinch_y: f32 = 0.0
+    /// Another screen is open: the match stands still, and the ink has the colour of the menu.
+    pub apart: bool = false
+    /// With others over the server: seconds left for the move, and whether the server has fallen silent.
+    pub left: f32 = 0.0
+    pub lost: bool = false
+    /// How much a bot may think in one frame, see `Bot.step`.
+    pub work: u64 = 3000
+    /// A dot was placed since the last frame, where and how long ago the last one was.
+    priv placed: bool = false
+    priv last: Option<u64> = .None
+    priv last_age: f32 = 100.0
+}
+
+/// A second click of a double click on a fresh dot is not a mistake to shake at.
+const DOUBLE_CLICK: f32 = 0.4
+/// Buttons that have just changed places do not listen for so long.
+const BAR_REST: f32 = 0.5
+
+pub fn Screen.new(move play: dots.match.State) -> dots.view.Screen {
+    let s = Screen { play, sheet: dots.view.sheet.Sheet.new(), ink: dots.view.ink.Ink.new(), touch: dots.view.kit.Touch {} }
+    s.sheet.reset(s.play.game)
+    s
+}
+
+pub fn Screen.palette(s: dots.view.Screen) -> dots.view.kit.Palette {
+    dots.view.kit.Palette {
+        touch: s.touch.clone()
+        ..dots.view.kit.blend(dots.view.kit.palette(false), dots.view.kit.palette(true), dots.view.motion.ease_in_out(s.tone), s.dark)
+    }
+}
+
+pub fn Screen.is_over(s: dots.view.Screen) -> bool { s.play.game.ending.is_some() }
+
+/// Seat the header points at: whose turn it is, or who has won.
+fn Screen.leader(s: dots.view.Screen) -> u64 {
+    if !s.is_over() { return s.play.game.turn }
+    let best = s.play.game.winners()
+    if best.len() > 0 { best[0] } else { 0 }
+}
+
+/// Puts another match on the table.
+pub fn Screen.open(mut s: dots.view.Screen, move play: dots.match.State) {
+    s.play = move play
+    s.sheet = dots.view.sheet.Sheet.new()
+    s.sheet.reset(s.play.game)
+    s.offered = .None
+    s.last = .None
+    s.bar_age = 0.0
+    for i in 0..4u64 { s.shown[i] = s.play.game.scores[i].to_f32() }
+}
+
+fn Screen.pen(s: dots.view.Screen) -> ui.Color { if s.apart { return dots.view.kit.pen(0) }; dots.view.kit.pen(s.play.pens[s.leader()]) }
+
+/// Entrance progress of the i-th element.
+fn Screen.t(s: dots.view.Screen, i: u64) -> f32 { if s.calm { 1.0 } else { dots.view.motion.stagger(s.now, i) } }
+
+/// What the player does on the match screen; the rest of the messages belong to `App`.
+pub fn Screen.hear(mut s: dots.view.Screen, move msg: dots.view.Msg) {
+    if msg != .SheetLeave { s.idle = 0.0 }
+    match move msg {
+        .SheetMove { x, y, w, h } => s.sheet.pointer(s.play.game, x, y, w, h)
+        .SheetDown { x, y, w, h } => { if !s.on_controls(x, y) { s.sheet.press(s.play.game, x, y, w, h) } }
+        .SheetUp { x, y, w, h } => {
+            if s.sheet.release(s.play.game, x, y, w, h) is .Some(at) { if s.touching { s.offer(at) } else { s.place(at) } }
+            if s.touching { s.sheet.leave() }
+        }
+        .SheetWheel { x, y, dy, w, h } => s.sheet.wheel(s.play.game, x, y, dy, w, h)
+        .SheetLeave => s.sheet.leave()
+        .ZoomIn => s.sheet.zoom_by(1.4)
+        .ZoomOut => s.sheet.zoom_by(1.0 / 1.4)
+        .ZoomFit => s.sheet.zoom_fit()
+        .Nudge { dx, dy } => s.sheet.nudge(s.play.game, dx, dy)
+        .PlaceTarget => { if s.sheet.hover is .Some(at) { s.place(at) } }
+        .PinchBegan { x, y } => {
+            s.sheet.leave()
+            s.held = false
+            s.pinch_x = x
+            s.pinch_y = y
+        }
+        .PinchMoved { x, y, ratio } => {
+            let a = s.area()
+            s.sheet.pinch(s.play.game, x - a.x, y - a.y, x - s.pinch_x, y - s.pinch_y, ratio, a.w, a.h)
+            s.pinch_x = x
+            s.pinch_y = y
+        }
+        .Confirm => { if s.offered is .Some(at) { s.place(at) } }
+        .Cancel => { s.offer_none() }
+        .Splash { x, y } => {
+            s.mx = x
+            s.my = y
+            // On the sheet the dot itself makes the splash.
+            if s.apart || s.sheet.hover.is_none() { s.ink.splash(x, y, s.pen()) }
+        }
+        _ => {}
+    }
+}
+
+/// A tap shows where the dot would go.
+fn Screen.offer(mut s: dots.view.Screen, at: u64) {
+    if !s.play.is_mine() || !s.play.may_place(at) { return }
+    if s.offered.is_none() { s.bar_age = 0.0 }
+    s.offered = .Some(at)
+}
+
+fn Screen.offer_none(mut s: dots.view.Screen) {
+    if s.offered.is_some() { s.bar_age = 0.0 }
+    s.offered = .None
+}
+
+/// Puts a dot for the player to move. Of several clicks in one frame only the first counts.
+fn Screen.place(mut s: dots.view.Screen, at: u64) {
+    if s.placed || !s.play.is_mine() { return }
+    if !s.play.may_place(at) {
+        if s.last != .Some(at) || s.last_age > DOUBLE_CLICK { s.sheet.deny(at) }
+        return
+    }
+    s.offer_none()
+    s.last = .Some(at)
+    s.last_age = 0.0
+    s.tell(.Placed(at))
+}
+
+/// Passes an event to the match and shows what has changed.
+pub fn Screen.tell(mut s: dots.view.Screen, move event: dots.match.Event) {
+    let (before, over) = (s.play.game.moves.len(), s.is_over())
+    dots.match.reduce(mut s.play, move event)
+    if s.play.game.moves.len() > before {
+        s.placed = true
+        s.idle = 0.0
+        s.sheet.on_placed(s.play.game)
+    }
+    if s.is_over() && !over { s.end() }
+}
+
+/// The match has just ended: a single winner gets the celebration.
+fn Screen.end(mut s: dots.view.Screen) {
+    s.offer_none()
+    s.bar_age = 0.0
+    let best = s.play.game.winners()
+    if best.len() == 1 { s.ink.celebrate(s.w, s.h, dots.view.kit.pen(s.play.pens[best[0]])) }
+}
+
+/// Advances everything by `dt` seconds.
+pub fn Screen.frame(mut s: dots.view.Screen, dt: f32) {
+    s.placed = false
+    s.last_age += dt
+    s.now += dt
+    s.since += dt
+    let tone: f32 = if s.dark { 1.0 } else { 0.0 }
+    s.tone = if s.tone < 0.0 { tone } else { s.tone + std.f32.clamp(tone - s.tone, 0.0 - dt / 0.22, dt / 0.22) }
+    if !s.apart && !s.play.is_online() { s.tell(.Waited { seconds: dt, work: s.work }) }
+    s.bar_age += dt
+    s.idle += dt
+    if s.touching {
+        // A lifted finger is nowhere; the offered dot stays in sight while the sheet is moved.
+        if !s.held { s.mx = -100.0; s.my = -100.0 }
+        if !s.sheet.down || s.sheet.panning { s.sheet.hover = s.offered }
+    }
+    s.ink.tick(dt, s.mx, s.my, s.pen(), s.calm)
+    s.sheet.quiet = !s.play.is_mine()
+    s.sheet.tick(s.play.game, dt)
+    for i in 0..4u64 {
+        let real = s.play.game.scores[i].to_f32()
+        s.shown[i] = if s.calm { real } else { roll(s.shown[i], real, dt) }
+    }
+}
+
+/// Moves a shown score toward the real one: fast when far, never slower than two points a second.
+fn roll(from: f32, to: f32, dt: f32) -> f32 {
+    let d = to - from
+    let step = std.num.max<f32>(d.abs() * dots.view.motion.follow(5.0, dt), 2.0 * dt)
+    if d.abs() <= step { to } else if d > 0.0 { from + step } else { from - step }
+}
+
+fn Screen.tr(s: dots.view.Screen, w: dots.l10n.Word) -> str { s.lang.say(w) }

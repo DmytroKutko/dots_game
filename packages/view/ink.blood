@@ -1,0 +1,520 @@
+/// The ink that follows the pointer, splashes of clicks, and the celebration of a win.
+///
+/// Everything lives in pools of fixed size, so a frame allocates nothing. Marks shrink instead of
+/// fading (overlapping round caps would show as beads), and each has a thin paper edge under it:
+/// invisible on the sheet, it keeps dark pens readable on a dark frame.
+namespace dots.view.ink
+
+const TAU: f32 = 6.2831855
+
+/// Trail: samples kept, seconds until one is dry, longest visible length.
+const TRAIL: u64 = 96
+
+const TRAIL_LIFE: f32 = 0.38
+
+const TRAIL_LEN: f32 = 300.0
+
+/// The pointer is followed in slices this long, so 30 and 144 fps leave the same line.
+const SLICE: f32 = 0.004166667
+
+/// A bigger jump in one frame means the pointer came from elsewhere: lift the pen.
+const JUMP: f32 = 600.0
+
+const DOTS: u64 = 48
+
+const RINGS: u64 = 4
+
+const NET: u64 = 5
+
+const NET_LIFE: f32 = 1.15
+
+const RAIN: u64 = 96
+
+/// Pieces of the celebration per canvas (a contour takes up to 20 strokes, a pop 14).
+const RAIN_CHUNK: u64 = 12
+
+/// A loose ink drop. Alive while `age < life`.
+@derive(Copy) pub struct Dot { x: f32 = 0.0, y: f32 = 0.0, vx: f32 = 0.0, vy: f32 = 0.0, r: f32 = 0.0, age: f32 = 0.0, life: f32 = 0.0, ink: ui.Color = ui.Color.clear() }
+
+/// The ring a click leaves.
+@derive(Copy) pub struct Ring { x: f32 = 0.0, y: f32 = 0.0, age: f32 = 1.0, ink: ui.Color = ui.Color.clear() }
+
+/// One point of the pen stroke, `w` its fresh width.
+@derive(Copy) pub struct Sample { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 0.0, age: f32 = 0.0 }
+
+/// The tiny constellation: collects `n` dots, then links them into a closed contour and dries.
+pub struct Net { on: bool = false, n: u64 = 0, x: [f32; 5] = [0.0; 5], y: [f32; 5] = [0.0; 5], born: [f32; 5] = [0.0; 5], linked: bool = false, age: f32 = 0.0, wait: f32 = 0.0, ink: ui.Color = ui.Color.clear() }
+
+/// One piece of the celebration; its whole flight is a function of the time since `delay`.
+@derive(Copy) pub struct Piece { x: f32 = 0.0, delay: f32 = 0.0, fall: f32 = 1.0, stop: f32 = 0.0, sway: f32 = 0.0, turn: f32 = 0.0, r: f32 = 0.0, sides: u64 = 0, hollow: bool = false, ink: ui.Color = ui.Color.clear() }
+
+/// Ink that covers the window, lets the screens change under it and clears away. `cover`: when everything is
+/// covered; `fade`: a plain fade instead of dots.
+@derive(Copy) pub struct Wipe { x: f32 = 0.0, y: f32 = 0.0, t: f32 = 1.0, cover: f32 = 0.3, end: f32 = 0.6, fade: bool = false, ink: ui.Color = ui.Color.clear() }
+
+const COVER: f32 = 0.3
+const WIPE_END: f32 = 0.6
+const FADE: f32 = 0.12
+/// How long the wave takes to reach the far corner, and one dot to grow.
+const WAVE: f32 = 0.17
+const GROW: f32 = 0.13
+
+pub struct Ink {
+    priv wipe: dots.view.ink.Wipe = Wipe {}
+    /// The window is covered since this frame: now the screens may change.
+    pub covered: bool = false
+    priv calm: bool
+    priv rng: u64
+    priv pen: ui.Color
+    /// Last pointer, and two chained followers that round the path off.
+    priv seen: bool
+    priv px: f32
+    priv py: f32
+    priv ax: f32
+    priv ay: f32
+    priv hx: f32
+    priv hy: f32
+    priv speed: f32
+    /// Seconds without movement, presence of the idle dot, its angle.
+    priv still: f32
+    priv rest: f32
+    priv angle: f32
+    priv trail: [dots.view.ink.Sample; 96]
+    priv at: u64
+    priv len: u64
+    /// Ink run since the last drop and the length at which the next one falls.
+    priv run: f32
+    priv next: f32
+    priv side: f32
+    priv dots: [dots.view.ink.Dot; 48]
+    priv dot_at: u64
+    priv rings: [dots.view.ink.Ring; 4]
+    priv ring_at: u64
+    priv net: dots.view.ink.Net
+    priv net_wait: f32
+    priv rain: [dots.view.ink.Piece; 96]
+    priv rain_t: f32
+    priv rain_h: f32
+}
+
+pub fn Ink.new() -> dots.view.ink.Ink {
+    Ink {
+        calm: false, rng: 88172645463325252, pen: ui.Color.srgb(29u8, 78u8, 216u8, 1.0)
+        seen: false, px: 0.0, py: 0.0, ax: 0.0, ay: 0.0, hx: 0.0, hy: 0.0, speed: 0.0, still: 0.0, rest: 0.0, angle: 0.0
+        trail: [Sample {}; 96], at: 0, len: 0, run: 0.0, next: 60.0, side: 1.0
+        dots: [Dot {}; 48], dot_at: 0, rings: [Ring {}; 4], ring_at: 0, net: Net {}, net_wait: 1.2
+        rain: [Piece {}; 96], rain_t: RAIN_END, rain_h: 0.0
+    }
+}
+
+/// Random number in `lo..hi`.
+fn rnd(mut f: dots.view.ink.Ink, lo: f32, hi: f32) -> f32 {
+    let x = f.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    f.rng = x
+    dots.view.motion.lerp(lo, hi, (x >> 40).to_f32() / 16777216.0)
+}
+
+/// `x`,`y`: pointer in window points (negative: not over the window). `pen`: colour of whose turn it is.
+/// `calm`: reduced motion.
+pub fn Ink.tick(mut f: dots.view.ink.Ink, dt: f32, x: f32, y: f32, pen: ui.Color, calm: bool) {
+    let d = if dt > 0.0 { std.num.min<f32>(dt, 0.1) } else { 0.0 }
+    f.calm = calm
+    f.covered = false
+    if f.wipe.t < f.wipe.end {
+        let was = f.wipe.t
+        f.wipe.t = was + d
+        if was < f.wipe.cover && f.wipe.t >= f.wipe.cover {
+            // Stops at the covered moment however long the frame was, so the change is never seen.
+            f.wipe.t = f.wipe.cover
+            f.covered = true
+        }
+    }
+    if calm {
+        f.seen = false
+        f.len = 0
+        f.rest = 0.0
+        f.net.on = false
+        f.rain_t = RAIN_END
+        for i in 0..DOTS { f.dots[i].life = 0.0 }
+        for i in 0..RINGS { f.rings[i].age = 1.0 }
+        return
+    }
+    // Mixed by hand: `mix_srgb` rounds to bytes and would stall short of the target.
+    let k = dots.view.motion.follow(14.0, d)
+    f.pen = ui.Color { r: dots.view.motion.lerp(f.pen.r, pen.r, k), g: dots.view.motion.lerp(f.pen.g, pen.g, k), b: dots.view.motion.lerp(f.pen.b, pen.b, k), a: 1.0 }
+    f.rain_t = std.num.min<f32>(f.rain_t + d, RAIN_END)
+    for i in 0..TRAIL { f.trail[i].age += d }
+    let slow = std.f32.exp(-5.0 * d)
+    for i in 0..DOTS {
+        let p = f.dots[i]
+        if p.age >= p.life { continue }
+        // Exact integral of a decaying speed, so the path does not depend on the frame rate.
+        f.dots[i].x = p.x + p.vx * (1.0 - slow) / 5.0
+        f.dots[i].y = p.y + p.vy * (1.0 - slow) / 5.0
+        f.dots[i].vx = p.vx * slow
+        f.dots[i].vy = p.vy * slow
+        f.dots[i].age = p.age + d
+    }
+    for i in 0..RINGS { f.rings[i].age = std.num.min<f32>(f.rings[i].age + d, 1.0) }
+    tick_net(mut f, d)
+    tick_pointer(mut f, d, x, y)
+}
+
+fn tick_pointer(mut f: dots.view.ink.Ink, d: f32, x: f32, y: f32) {
+    let away = x < 0.0 || y < 0.0
+    let dx = x - f.px
+    let dy = y - f.py
+    let moved = std.f32.sqrt(dx * dx + dy * dy)
+    if away {
+        // The stroke dries where the pointer left.
+        f.seen = false
+        f.rest -= f.rest * dots.view.motion.follow(16.0, d)
+        return
+    }
+    if !f.seen || moved > JUMP {
+        f.seen = true
+        f.px = x; f.py = y
+        f.ax = x; f.ay = y
+        f.hx = x; f.hy = y
+        f.speed = 0.0
+        f.still = 0.0
+        f.len = 0
+        return
+    }
+    f.still = if moved > 0.5 { 0.0 } else { f.still + d }
+    f.rest += ((if f.still > 0.5 { 1.0 } else { 0.0 }) - f.rest) * dots.view.motion.follow(if f.still > 0.5 { 5.0 } else { 16.0 }, d)
+    f.angle += d * 1.5
+    if f.angle > TAU { f.angle -= TAU }
+    if d <= 0.0 { return }
+
+    let n = std.num.max<u64>((d / SLICE + 0.5).to_u64(), 1)
+    let s = d / n.to_f32()
+    let k = dots.view.motion.follow(75.0, s)
+    for i in 1..n + 1 {
+        let u = i.to_f32() / n.to_f32()
+        f.ax += (f.px + dx * u - f.ax) * k
+        f.ay += (f.py + dy * u - f.ay) * k
+        let mx = (f.ax - f.hx) * k
+        let my = (f.ay - f.hy) * k
+        f.hx += mx
+        f.hy += my
+        let step = std.f32.sqrt(mx * mx + my * my)
+        f.speed += (step / s - f.speed) * dots.view.motion.follow(30.0, s)
+        leave(mut f, step, d - s * i.to_f32())
+        drip(mut f, step, mx, my)
+    }
+    f.px = x
+    f.py = y
+}
+
+/// Adds a trail sample once the pen is far enough from the last one. `age`: how long ago in this frame.
+fn leave(mut f: dots.view.ink.Ink, step: f32, age: f32) {
+    if step < 0.01 { return }
+    if f.len > 0 {
+        let p = f.trail[(f.at + TRAIL - 1) % TRAIL]
+        let dx = f.hx - p.x
+        let dy = f.hy - p.y
+        if dx * dx + dy * dy < 6.25 { return }
+    }
+    // A slow pen writes a hairline, a quick one a full line, a very fast one gets thin again.
+    let w = dots.view.motion.lerp(1.4, 4.6, dots.view.motion.ease_in_out(f.speed / 420.0)) * (1.0 - 0.35 * dots.view.motion.clamp01((f.speed - 900.0) / 2600.0))
+    f.trail[f.at] = Sample { x: f.hx, y: f.hy, w, age }
+    f.at = (f.at + 1) % TRAIL
+    f.len = std.num.min<u64>(f.len + 1, TRAIL)
+}
+
+/// Lets drops fall beside a fast pen, now and then five in a row for a constellation.
+fn drip(mut f: dots.view.ink.Ink, step: f32, mx: f32, my: f32) {
+    f.run += step * dots.view.motion.clamp01((f.speed - 260.0) / 700.0)
+    if f.run < f.next || step < 0.01 { return }
+    f.run = 0.0
+    f.side = 0.0 - f.side
+    let nx = 0.0 - my / step * f.side
+    let ny = mx / step * f.side
+    if !f.net.on && f.net_wait <= 0.0 { f.net = Net { on: true, ink: f.pen } }
+    if f.net.on && !f.net.linked {
+        let i = f.net.n
+        let off = rnd(mut f, 11.0, 24.0)
+        f.net.x[i] = f.hx + nx * off
+        f.net.y[i] = f.hy + ny * off
+        f.net.born[i] = 0.0
+        f.net.n = i + 1
+        f.net.wait = 0.0
+        f.next = rnd(mut f, 14.0, 24.0)
+        if f.net.n == NET { link(mut f) }
+        return
+    }
+    let off = rnd(mut f, 3.0, 9.0)
+    let push = rnd(mut f, 14.0, 60.0)
+    let r = rnd(mut f, 1.3, 2.9)
+    let life = rnd(mut f, 0.45, 0.85)
+    f.next = rnd(mut f, 45.0, 120.0)
+    add_dot(mut f, Dot { x: f.hx + nx * off, y: f.hy + ny * off, vx: nx * push + mx / step * 40.0, vy: ny * push + my / step * 40.0, r, age: 0.0, life, ink: f.pen })
+}
+
+fn add_dot(mut f: dots.view.ink.Ink, d: dots.view.ink.Dot) {
+    f.dots[f.dot_at] = d
+    f.dot_at = (f.dot_at + 1) % DOTS
+}
+
+fn tick_net(mut f: dots.view.ink.Ink, d: f32) {
+    f.net_wait = std.num.max<f32>(f.net_wait - d, 0.0)
+    if !f.net.on { return }
+    for i in 0..f.net.n { f.net.born[i] += d }
+    if f.net.linked {
+        f.net.age += d
+        if f.net.age >= NET_LIFE { f.net.on = false }
+        return
+    }
+    // The pen stopped before the fifth dot: close what there is, or let it dry.
+    f.net.wait += d
+    if f.net.wait > 0.3 { link(mut f) }
+}
+
+/// Orders the dots around their centre, so the contour never crosses itself, and starts drawing it.
+fn link(mut f: dots.view.ink.Ink) {
+    let n = f.net.n
+    f.net.linked = true
+    f.net.age = if n < 3 { NET_LIFE - 0.45 } else { 0.0 }
+    f.net_wait = rnd(mut f, 3.0, 5.5)
+    f.next = 60.0
+    if n < 3 { return }
+    let cx: f32 = 0.0
+    let cy: f32 = 0.0
+    for i in 0..n { cx += f.net.x[i] / n.to_f32(); cy += f.net.y[i] / n.to_f32() }
+    for i in 1..n {
+        let j = i
+        while j > 0 {
+            let a = std.f32.atan2(f.net.y[j - 1] - cy, f.net.x[j - 1] - cx)
+            let b = std.f32.atan2(f.net.y[j] - cy, f.net.x[j] - cx)
+            if a <= b { break }
+            let (x, y, t) = (f.net.x[j], f.net.y[j], f.net.born[j])
+            f.net.x[j] = f.net.x[j - 1]; f.net.y[j] = f.net.y[j - 1]; f.net.born[j] = f.net.born[j - 1]
+            f.net.x[j - 1] = x; f.net.y[j - 1] = y; f.net.born[j - 1] = t
+            j -= 1
+        }
+    }
+}
+
+/// A click anywhere: ink splash.
+pub fn Ink.splash(mut f: dots.view.ink.Ink, x: f32, y: f32, pen: ui.Color) {
+    if f.calm { return }
+    f.rings[f.ring_at] = Ring { x, y, age: 0.0, ink: pen }
+    f.ring_at = (f.ring_at + 1) % RINGS
+    let turn = rnd(mut f, 0.0, TAU)
+    for i in 0..7u64 {
+        let a = turn + (i.to_f32() + rnd(mut f, -0.3, 0.3)) * TAU / 7.0
+        let v = rnd(mut f, 90.0, 190.0)
+        let r = rnd(mut f, 1.5, 3.4)
+        let life = rnd(mut f, 0.35, 0.6)
+        let (c, s) = (std.f32.cos(a), std.f32.sin(a))
+        add_dot(mut f, Dot { x: x + c * 6.0, y: y + s * 6.0, vx: c * v, vy: s * v, r, age: 0.0, life, ink: pen })
+    }
+}
+
+/// Starts covering the window from a point. Calm: a short fade through `paper`.
+pub fn Ink.cover(mut f: dots.view.ink.Ink, x: f32, y: f32, pen: ui.Color, paper: ui.Color) {
+    f.wipe = if f.calm { Wipe { x, y, t: 0.0, cover: FADE, end: FADE * 2.5, fade: true, ink: paper } } else { Wipe { x, y, t: 0.0, cover: COVER, end: WIPE_END, ink: pen } }
+}
+
+/// Last start plus the longest fall plus the pop.
+const RAIN_START: f32 = 1.9
+
+const RAIN_END: f32 = 4.2
+
+const POP: f32 = 0.45
+
+/// Celebration on the result screen, in the winner's colour.
+pub fn Ink.celebrate(mut f: dots.view.ink.Ink, w: f32, h: f32, pen: ui.Color) {
+    if f.calm { return }
+    let paper = ui.Color.srgb(254u8, 254u8, 251u8, 1.0)
+    for i in 0..RAIN {
+        // One column each, visited in a scattered order, so the rain is even without looking like a grid.
+        let col = (i * 23 % RAIN).to_f32() + rnd(mut f, 0.15, 0.85)
+        let sides: u64 = if i % 4 == 0 { 3 + i / 4 % 3 } else { 0 }
+        let r = if sides > 0 { rnd(mut f, 12.0, 20.0) } else { rnd(mut f, 3.0, 7.5) }
+        f.rain[i] = Piece {
+            x: col / RAIN.to_f32() * w
+            delay: RAIN_START * i.to_f32() / RAIN.to_f32() + rnd(mut f, 0.0, 0.12)
+            fall: rnd(mut f, 0.9, 1.6)
+            stop: rnd(mut f, 0.12, 0.92)
+            sway: rnd(mut f, -16.0, 16.0)
+            turn: rnd(mut f, -2.4, 2.4)
+            r, sides, hollow: sides == 0 && i % 5 == 1
+            ink: pen.mix_srgb(paper, if i % 3 == 2 { 0.4 } else { 0.0 })
+        }
+    }
+    f.rain_h = h
+    f.rain_t = 0.0
+}
+
+fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+fn pen_of(ink: ui.Color, width: f32) -> ui.canvas.StrokeStyle { ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND } }
+
+fn blot(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color) {
+    if r > 0.15 { c.line(pt(x - 0.02, y), pt(x + 0.02, y), pen_of(ink, r * 2.0)) }
+}
+
+const EDGE: f32 = 1.1
+
+/// A dot on its thin paper edge.
+fn edged(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color, paper: ui.Color) {
+    if r > 0.15 { blot(mut c, x, y, r + EDGE * dots.view.motion.clamp01(r), paper); blot(mut c, x, y, r, ink) }
+}
+
+/// Draws all of it above everything, never blocking input.
+pub fn draw(mut v: ui.View<dots.view.Msg>, f: dots.view.ink.Ink, w: f32, h: f32) {
+    let style = v.style(ui.Style { overlay: true, blocks_input: false })
+    let size = ui.Size { w, h }
+    let paper = ui.Color.srgb(254u8, 254u8, 251u8, 1.0)
+    v.stack("fx", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style }) { mut v =>
+        if f.wipe.t < f.wipe.end { draw_wipe(mut v, f.wipe, w, h) }
+        if f.rain_t < RAIN_END {
+            for k in 0..RAIN / RAIN_CHUNK {
+                v.canvas("rain${k}", size) { mut c, _ =>
+                    for i in k * RAIN_CHUNK..(k + 1) * RAIN_CHUNK { draw_piece(mut c, f.rain[i], f.rain_t, f.rain_h, paper) }
+                }
+            }
+        }
+        if !f.calm {
+            v.canvas("edge", size) { mut c, _ => draw_trail(mut c, f, EDGE * 2.0, paper) }
+            v.canvas("ink", size) { mut c, _ =>
+                draw_trail(mut c, f, 0.0, paper)
+                draw_net(mut c, f.net, paper)
+                for i in 0..DOTS {
+                    let p = f.dots[i]
+                    if p.age < p.life { edged(mut c, p.x, p.y, p.r * dots.view.motion.ease_back(p.age / 0.12) * (1.0 - dots.view.motion.ease_in_out((p.age / p.life - 0.35) / 0.65)), p.ink, paper) }
+                }
+                for i in 0..RINGS { draw_ring(mut c, f.rings[i], paper) }
+                if f.rest > 0.02 {
+                    let r = 14.0 * f.rest + 1.2 * std.f32.sin(f.angle * 2.0)
+                    edged(mut c, f.hx + std.f32.cos(f.angle) * r, f.hy + std.f32.sin(f.angle) * r, (2.5 + 0.5 * std.f32.sin(f.angle * 3.0)) * f.rest, f.pen, paper)
+                }
+            }
+        }
+    }
+}
+
+/// A lattice of dots growing in a wave. Cells grow with the window, so there are never more than a thousand.
+fn draw_wipe(mut v: ui.View<dots.view.Msg>, g: dots.view.ink.Wipe, w: f32, h: f32) {
+    if g.fade {
+        let k = if g.t < g.cover { g.t / g.cover } else { 1.0 - (g.t - g.cover) / (g.end - g.cover) }
+        v.rect("veil", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(g.ink.with_alpha(dots.view.motion.ease_in_out(k))) }) })
+        return
+    }
+    let cell = std.num.max<f32>(40.0, std.f32.sqrt(w * h / 900.0))
+    let cols = (w / cell).to_u64() + 2
+    let rows = (h / cell).to_u64() + 2
+    let fx = std.num.max<f32>(g.x, w - g.x)
+    let fy = std.num.max<f32>(g.y, h - g.y)
+    let far = std.f32.sqrt(fx * fx + fy * fy) + cell
+    let total = cols * rows
+    for k in 0..(total + 255) / 256 {
+        v.canvas("wipe${k}", ui.Size { w, h }) { mut c, _ =>
+            for i in k * 256..std.num.min<u64>((k + 1) * 256, total) {
+                let (x, y) = ((i % cols).to_f32() * cell, (i / cols).to_f32() * cell)
+                let (dx, dy) = (x - g.x, y - g.y)
+                let wait = std.f32.sqrt(dx * dx + dy * dy) / far * WAVE
+                let r = if g.t < g.cover { dots.view.motion.ease_in_out((g.t - wait) / GROW) } else { 1.0 - dots.view.motion.ease_in_out((g.t - g.cover - wait) / GROW) }
+                blot(mut c, x, y, cell * 0.76 * r, g.ink)
+            }
+        }
+    }
+}
+
+/// The pen stroke from the newest sample back, `extra` wider. Drying makes it thinner and paler.
+fn draw_trail(mut c: ui.canvas.Ctx, f: dots.view.ink.Ink, extra: f32, paper: ui.Color) {
+    let x = f.hx
+    let y = f.hy
+    let run: f32 = 0.0
+    for i in 0..f.len {
+        let s = f.trail[(f.at + TRAIL - 1 - i) % TRAIL]
+        let left = 1.0 - s.age / TRAIL_LIFE
+        let (dx, dy) = (x - s.x, y - s.y)
+        run += std.f32.sqrt(dx * dx + dy * dy)
+        if left <= 0.0 || run >= TRAIL_LEN { return }
+        // Pointed at both ends like a flick of the pen.
+        let w = s.w * left * (1.0 - run / TRAIL_LEN) * (0.35 + 0.65 * dots.view.motion.clamp01(run / 26.0))
+        if w > 0.25 {
+            let ink = if extra > 0.0 { paper } else { f.pen.mix_srgb(paper, 0.45 * (1.0 - left)) }
+            c.line(pt(x, y), pt(s.x, s.y), pen_of(ink, w + extra * dots.view.motion.clamp01(w)))
+        }
+        x = s.x
+        y = s.y
+    }
+}
+
+fn hoop(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, width: f32, ink: ui.Color, paper: ui.Color) {
+    c.arc(pt(x, y), r, 0.0, TAU, ui.canvas.StrokeStyle { width: width + EDGE * dots.view.motion.clamp01(width), ink: paper })
+    c.arc(pt(x, y), r, 0.0, TAU, ui.canvas.StrokeStyle { width, ink })
+}
+
+fn draw_ring(mut c: ui.canvas.Ctx, g: dots.view.ink.Ring, paper: ui.Color) {
+    let t = g.age / 0.42
+    if t < 1.0 { hoop(mut c, g.x, g.y, 4.0 + 20.0 * dots.view.motion.ease_out(t), 3.2 * (1.0 - t), g.ink, paper) }
+}
+
+fn draw_net(mut c: ui.canvas.Ctx, g: dots.view.ink.Net, paper: ui.Color) {
+    if !g.on { return }
+    let gone = if g.linked { dots.view.motion.ease_in_out((g.age - NET_LIFE + 0.45) / 0.45) } else { 0.0 }
+    if g.linked && g.n >= 3 {
+        let run = dots.view.motion.ease_in_out(g.age / 0.42) * g.n.to_f32()
+        let fill = g.ink.with_alpha(0.14 * dots.view.motion.ease_in_out((g.age - 0.36) / 0.14) * (1.0 - gone))
+        for i in 2..g.n { c.tri_solid(pt(g.x[0], g.y[0]), pt(g.x[i - 1], g.y[i - 1]), pt(g.x[i], g.y[i]), fill, 0u32) }
+        for pass in 0..2u64 {
+            for i in 0..g.n {
+                let t = dots.view.motion.clamp01(run - i.to_f32())
+                if t <= 0.0 { break }
+                let j = (i + 1) % g.n
+                let to = pt(dots.view.motion.lerp(g.x[i], g.x[j], t), dots.view.motion.lerp(g.y[i], g.y[j], t))
+                let w = 1.7 * (1.0 - gone)
+                if w > 0.1 { c.line(pt(g.x[i], g.y[i]), to, pen_of(if pass == 0 { paper } else { g.ink }, if pass == 0 { w + EDGE * 1.6 * (1.0 - gone) } else { w })) }
+            }
+        }
+    }
+    for i in 0..g.n { edged(mut c, g.x[i], g.y[i], 3.2 * dots.view.motion.ease_back(g.born[i] / 0.16) * (1.0 - gone), g.ink, paper) }
+}
+
+/// Falls, then pops: a ring and a few droplets.
+fn draw_piece(mut c: ui.canvas.Ctx, p: dots.view.ink.Piece, now: f32, h: f32, paper: ui.Color) {
+    let t = now - p.delay
+    let last = p.fall * (0.4 + 0.6 * p.stop)
+    if t <= 0.0 || t >= last + POP { return }
+    let u = std.num.min<f32>(t / last, 1.0)
+    let x = p.x + p.sway * std.f32.sin(u * 4.0)
+    let y = dots.view.motion.lerp(-24.0, h * p.stop, u * (0.55 + 0.45 * u))
+    if t >= last {
+        let k = (t - last) / POP
+        let e = dots.view.motion.ease_out(k)
+        for i in 0..6u64 {
+            let a = p.turn + i.to_f32() * TAU / 6.0
+            let far = p.r * (0.6 + 2.2 * e) + 8.0 * e
+            edged(mut c, x + std.f32.cos(a) * far, y + std.f32.sin(a) * far + 14.0 * k * k, 2.4 * (1.0 - k), p.ink, paper)
+        }
+        hoop(mut c, x, y, p.r * (1.0 + 1.1 * e), 2.6 * (1.0 - k), p.ink, paper)
+        return
+    }
+    // Swells just before the pop.
+    let r = p.r * (1.0 + 0.25 * dots.view.motion.ease_in_out((t - last + 0.12) / 0.12))
+    if p.sides == 0 {
+        edged(mut c, x, y, r, p.ink, paper)
+        if p.hollow { blot(mut c, x, y, r * 0.52, paper) }
+        return
+    }
+    let a0 = p.turn * (1.0 + t)
+    let step = TAU / p.sides.to_f32()
+    for pass in 0..2u64 {
+        let ink = if pass == 0 { paper } else { p.ink }
+        let more = if pass == 0 { EDGE * 2.0 } else { 0.0 }
+        for i in 0..p.sides {
+            let a = a0 + i.to_f32() * step
+            let q = pt(x + std.f32.cos(a) * r, y + std.f32.sin(a) * r)
+            c.line(q, pt(x + std.f32.cos(a + step) * r, y + std.f32.sin(a + step) * r), pen_of(ink, 2.2 + more))
+            blot(mut c, q.x, q.y, 3.6 + more * 0.5, ink)
+        }
+    }
+}

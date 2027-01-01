@@ -1,0 +1,7 @@
+Package {
+    name: "dots.recorder"
+    version: "0.1.0"
+    entry: "dots.recorder.main"
+    deps: [Dep { name: "dots.judge", caps: [] }, Dep { name: "dots.rules", caps: [] }, Dep { name: "dots.bot", caps: [] }]
+    caps: [.Stdio]
+}

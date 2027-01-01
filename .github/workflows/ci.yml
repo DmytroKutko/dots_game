@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Boundaries, check, lint and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/blood
+
+      - name: Verify
+        run: ./scripts/verify.sh
+
+      - name: Build for the browser
+        run: ./scripts/build-web.sh
+
+      - name: Build for Android
+        run: ./scripts/build-android.sh
+
+  windows:
+    name: Game for Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/blood
+
+      - name: Build and pack
+        shell: bash
+        run: ./scripts/build-windows.sh && ./scripts/pack-windows.sh
+
+      # A picture without a window: the game starts on a clean computer and finds its fonts.
+      - name: Start it
+        shell: bash
+        run: |
+          cd build/windows
+          ./dots.exe --scene menu --headless-render menu.ppm --frames 5
+          test -s menu.ppm
+
+  server:
+    name: Server functions and local Supabase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/blood
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.9
+
+      - name: Check the server
+        run: ./scripts/check-server.sh
+
+      # The output holds keys of this throwaway stack, so it is not printed.
+      - name: Start a local Supabase
+        run: npx --yes supabase@3.8.0 start --exclude studio,postgres-meta > /dev/null
+
+      - name: Check the running server
+        run: ./scripts/check-server-local.sh
+
+      # Only the lines about errors and replaced processes: the log is public.
+      - name: Show what the functions complained about
+        if: failure()
+        run: docker logs supabase_edge_runtime_dots_game 2>&1 | grep -iE "error|terminat|limit" | tail -40

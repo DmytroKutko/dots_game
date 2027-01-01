@@ -1,0 +1,104 @@
+/// Where the parts of the match screen are. Only the size of the window decides, never the platform.
+namespace dots.view
+
+@derive(Copy, Eq) pub enum Shape {
+    /// Desktop and a tablet on its side: margins around the sheet, controls above and below.
+    Wide
+    /// Phone and tablet upright: the sheet from edge to edge, a bar for the move at the bottom.
+    Tall
+    /// Phone on its side: the sheet over the whole height, a panel with everything else on the right.
+    Short
+}
+
+@derive(Copy) pub struct Area { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+const SIDE: f32 = 20.0
+const HEADER: f32 = 64.0
+const FOOTER: f32 = 44.0
+const GAP: f32 = 14.0
+const TOP: f32 = 16.0
+const MAIN_W: f32 = 186.0
+const ZOOM: f32 = 202.0
+
+/// Below this width there is no room for a button beside the players.
+const NARROW: f32 = 760.0
+/// Below this height a phone lies on its side.
+const LOW: f32 = 500.0
+
+/// Around the header and inside the bottom bar of `Tall`.
+const EDGE_Y: f32 = 8.0
+const BAR: f32 = 88.0
+const BAR_BUTTON: f32 = 56.0
+/// Controls that lie on the sheet.
+const OVER: f32 = 12.0
+const PANEL_H: f32 = 52.0
+/// The panel of `Short`: its inner width and the margins around it.
+const PANEL_W: f32 = 208.0
+const PANEL_EDGE: f32 = 10.0
+const PANEL_BUTTON: f32 = 46.0
+const FACTS_H: f32 = 22.0
+const MAP_W: f32 = 104.0
+const MAP_TABLET: f32 = 176.0
+
+pub fn Screen.shape(s: dots.view.Screen) -> dots.view.Shape {
+    let (w, h) = (s.w - s.insets.left - s.insets.right, s.h - s.insets.top - s.insets.bottom)
+    if h < LOW && w > h { .Short } else if w < NARROW || h > w { .Tall } else { .Wide }
+}
+
+/// Side margin of the bars.
+fn Screen.side(s: dots.view.Screen) -> f32 { if s.shape() == .Wide { SIDE } else if s.w < 600.0 { 12.0 } else { 24.0 } }
+
+/// Whether the players stand as a grid: more than two do not fit in a row of a phone.
+fn Screen.grid(s: dots.view.Screen) -> bool {
+    s.play.game.players > 2 && (s.shape() == .Short || s.shape() == .Tall && s.w < 700.0)
+}
+
+/// Height the players take.
+fn Screen.players_h(s: dots.view.Screen) -> f32 {
+    if s.shape() == .Short { return if s.grid() { dots.view.kit.grid_h(PANEL_W) } else { dots.view.kit.LIST_H } }
+    if s.grid() { dots.view.kit.grid_h(s.w - s.insets.left - s.insets.right - 2.0 * s.side()) } else { HEADER }
+}
+
+/// The sheet in the window.
+pub fn Screen.area(s: dots.view.Screen) -> dots.view.Area {
+    let i = s.insets
+    let a = if s.shape() == .Wide {
+        let y = i.top + TOP + HEADER + GAP
+        Area { x: i.left + SIDE, y, w: s.w - i.left - i.right - 2.0 * SIDE, h: s.h - y - GAP - FOOTER - TOP - i.bottom }
+    } else if s.shape() == .Short {
+        Area { x: i.left, y: i.top, w: s.w - i.left - i.right - PANEL_W - 2.0 * PANEL_EDGE, h: s.h - i.top }
+    } else {
+        let y = i.top + s.players_h() + 2.0 * EDGE_Y
+        Area { x: 0.0, y, w: s.w, h: s.h - y - BAR - i.bottom }
+    }
+    Area { w: std.num.max<f32>(a.w, 100.0), h: std.num.max<f32>(a.h, 100.0), ..a }
+}
+
+/// Free room around the controls that lie on the sheet.
+fn Screen.over(s: dots.view.Screen) -> ui.Insets {
+    ui.Insets { left: OVER + s.insets.left, top: OVER, right: OVER + s.insets.right, bottom: OVER }
+}
+
+/// Size of the small map, or nothing when the whole sheet is in sight anyway.
+fn Screen.map(s: dots.view.Screen) -> Option<ui.Size> {
+    let sheet = s.play.game.position.sheet
+    let ratio = (sheet.h.to_f32() + 0.6) / (sheet.w.to_f32() + 0.6)
+    if s.shape() == .Short {
+        // It fills the room that the panel has left, so it is there at any zoom.
+        let used = s.players_h() + FACTS_H + 2.0 * PANEL_BUTTON + 5.0 * 8.0 + 2.0 * PANEL_EDGE
+        let h = std.num.min<f32>(s.h - s.insets.top - s.insets.bottom - used, std.f32.round(PANEL_W * ratio))
+        return if h < 48.0 { .None } else { .Some(ui.Size { w: std.f32.round(h / ratio), h }) }
+    }
+    if s.shape() == .Wide || s.sheet.zoom < 1.04 { return .None }
+    let w = if s.w >= 600.0 { MAP_TABLET } else { MAP_W }
+    .Some(ui.Size { w, h: std.f32.round(w * ratio) })
+}
+
+/// Whether a point of the sheet is under a control, where a press is not meant for the sheet.
+fn Screen.on_controls(s: dots.view.Screen, x: f32, y: f32) -> bool {
+    if s.shape() != .Tall { return false }
+    let (a, o) = (s.area(), s.over())
+    let low = a.h - o.bottom
+    if y > low - PANEL_H && y < low && x > a.w - o.right - ZOOM - 8.0 && x < a.w - o.right { return true }
+    if s.map() is .Some(m) { y > low - m.h && y < low && x > o.left && x < o.left + m.w } else { false }
+}

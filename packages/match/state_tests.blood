@@ -1,0 +1,105 @@
+namespace dots.match
+
+fn two() -> dots.match.State { State.new(dots.rules.Sheet.small(), ["Оля", "Ігор"], 1) }
+
+test "players take turns" {
+    let s = two()
+    reduce(mut s, .Placed(5))
+    assert s.game.turn == 1
+    reduce(mut s, .Placed(6))
+    assert s.game.turn == 0
+    assert s.game.moves == [5, 6]
+}
+
+test "a dot on a taken point changes nothing" {
+    let s = two()
+    reduce(mut s, .Placed(5))
+    reduce(mut s, .Placed(5))
+    assert s.game.moves == [5]
+    assert s.game.turn == 1
+    assert !s.may_place(5) && s.may_place(6)
+}
+
+test "nobody places dots after the match is finished" {
+    let s = two()
+    reduce(mut s, .Placed(5))
+    reduce(mut s, .Finished)
+    assert s.game.ending == .Some(.Agreed)
+    reduce(mut s, .Placed(6))
+    assert s.game.moves == [5]
+    assert !s.may_place(6)
+}
+
+test "a repeated match keeps the players and the sheet" {
+    let s = State.new(dots.rules.Sheet.large(), ["а", "б", "в"], 1)
+    reduce(mut s, .Placed(5))
+    reduce(mut s, .Finished)
+    reduce(mut s, .Repeated { seed: 2 })
+    assert s.game.moves.len() == 0 && s.game.ending.is_none() && s.game.players == 3
+    assert s.game.position.sheet == dots.rules.Sheet.large()
+    assert s.names == ["а", "б", "в"]
+}
+
+test "every player has a pen of their own and every pen can come first" {
+    let first: [bool; 4] = [false; 4]
+    for seed in 0..64u64 {
+        let pens = shuffled(seed)
+        let seen: [bool; 4] = [false; 4]
+        for p in pens { seen[p] = true }
+        assert seen == [true; 4]
+        first[pens[0]] = true
+    }
+    assert first == [true; 4]
+}
+
+test "a match for one player does not start" {
+    let s = two()
+    reduce(mut s, .Started { table: Table { sheet: dots.rules.Sheet.small(), names: ["Оля"] }, seed: 1 })
+    assert s.names.len() == 2
+}
+
+fn against(level: dots.bot.Level) -> dots.match.State {
+    State.seated(Table { sheet: dots.rules.Sheet.small(), names: ["Оля", "Бот"], seats: [.Human, .Bot(level), .Human, .Human] }, 1)
+}
+
+fn wait(mut s: dots.match.State, seconds: f32) { for _ in 0..(seconds * 60.0).to_u64() { reduce(mut s, .Waited { seconds: 1.0 / 60.0, work: 100000 }) } }
+
+test "a bot answers after a pause and then waits for the person" {
+    let s = against(.Medium)
+    wait(mut s, 3.0)
+    assert s.game.moves.len() == 0 && s.is_mine()
+    reduce(mut s, .Placed(50))
+    wait(mut s, 0.3)
+    assert s.game.moves.len() == 1 && !s.is_mine()
+    wait(mut s, 2.0)
+    assert s.game.moves.len() == 2 && s.is_mine()
+}
+
+test "a bot that is behind refuses to finish, and the offer cannot be repeated at once" {
+    let s = against(.Easy)
+    for at in [1u64, 17u64, 16u64, 100u64, 18u64, 101u64, 33u64] { reduce(mut s, .Placed(at)) }
+    assert s.game.scores[0] == 1 && s.biggest == 1
+    reduce(mut s, .Offered)
+    assert s.game.ending.is_none() && s.refused == .Some(1) && !s.may_offer()
+    for at in [120u64, 121u64, 122u64, 123u64, 124u64, 125u64] { reduce(mut s, .Placed(at)) }
+    assert s.may_offer()
+}
+
+test "with equal scores a bot agrees to finish" {
+    let s = against(.Hard)
+    reduce(mut s, .Placed(17))
+    reduce(mut s, .Offered)
+    assert s.game.ending == .Some(.Agreed)
+}
+
+test "bots do not play on without people" {
+    let s = State.seated(Table { sheet: dots.rules.Sheet.small(), names: ["Оля", "1", "2"], seats: [.Human, .Bot(.Easy), .Bot(.Easy), .Human] }, 1)
+    reduce(mut s, .Surrendered(0))
+    assert s.game.ending.is_some() && !s.game.winners().contains(0)
+}
+
+test "on one device the others play on after a surrender" {
+    let s = State.new(dots.rules.Sheet.small(), ["а", "б", "в"], 1)
+    reduce(mut s, .Surrendered(0))
+    assert s.game.ending.is_none() && s.speaker() == .Some(1)
+}

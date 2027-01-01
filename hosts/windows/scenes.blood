@@ -1,0 +1,60 @@
+/// Prepared matches for pictures and checks.
+namespace dots.windows
+
+const SCENES: str = "menu, bots, local, leave, result, rules, settings, language, nickname, search, friends, room, start, two, three, four, full"
+
+/// Opens the screen `name`; false when there is none.
+fn stage(mut a: dots.view.App, name: str) -> bool {
+    let medium = dots.rules.Sheet.medium()
+    let people: Vec<str> = if a.lang() == .Uk { ["Дмитро", "Олена", "Максим", "Софія"] } else { ["Emma", "Oliver", "Maya", "Leo"] }
+    match name {
+        "menu" => return true
+        "bots" => a.show(.Bots)
+        "local" => a.show(.Local)
+        "rules" => a.show(.Rules)
+        "settings" => a.show(.Settings)
+        "language" => a.show(.Language)
+        "nickname" => a.show(.Nickname)
+        "search" => a.show(.Search)
+        "friends" => a.show(.Friends)
+        // The widest code there can be.
+        "room" => {
+            a.online.state.name = "Олена"
+            a.online.state.room = .Some(dots.online.Room { code: "WWWWWW", sheet: medium, players: [dots.online.Guest { name: "Олена", host: true }, dots.online.Guest { name: "Максим", host: false }] })
+            a.show(.Room)
+        }
+        "start" => { a.screen.open(played(medium, ["Гравець 1", "Гравець 2"], 0)); a.show(.Match) }
+        "two" => { a.screen.open(played(medium, ["Гравець 1", "Гравець 2"], 70)); a.show(.Match) }
+        "three" => { a.screen.open(played(medium, ["Гравець 1", "Найдовше імʼя", "Гравець 3"], 90)); a.show(.Match) }
+        "four" => { a.screen.open(played(medium, move people, 190)); a.show(.Match) }
+        "online" => {
+            let play = played(medium, move people, 190)
+            play.seats = [.Human, .Away, .Away, .Away]
+            a.screen.open(move play)
+            a.screen.left = 42.0
+            a.show(.Match)
+        }
+        // The largest sheet, played to the last point: as much as there can ever be to draw.
+        "full" => { a.screen.open(played(dots.rules.Sheet.large(), move people, 768)); a.show(.Match) }
+        "leave" => { a.screen.open(played(medium, [people[0].clone(), people[1].clone()], 70)); a.show(.Leave) }
+        "result" => {
+            a.screen.open(played(medium, move people, 120))
+            a.screen.tell(.Finished)
+            a.show(.Result)
+        }
+        _ => return false
+    }
+    true
+}
+
+/// A match in which bots have made the first `moves` moves.
+fn played(sheet: dots.rules.Sheet, move names: Vec<str>, moves: u64) -> dots.match.State {
+    let s = dots.match.State.new(sheet, move names, 5)
+    let bot = dots.bot.Bot.new(5)
+    for _ in 0..moves {
+        if s.game.ending.is_some() { break }
+        bot.start(s.game, .Easy)
+        while bot.active { if bot.step(s.game, 100000) is .Some(at) { dots.match.reduce(mut s, .Placed(at)) } }
+    }
+    s
+}

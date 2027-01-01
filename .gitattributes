@@ -2,3 +2,6 @@
 *.png binary
 *.ttf binary
 *.ico binary
+
+# Drafts of the design, not code: without this GitHub calls the whole project HTML.
+design/html/** linguist-documentation

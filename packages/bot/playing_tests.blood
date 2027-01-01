@@ -1,0 +1,43 @@
+/// Helpers that set up positions and let bots play, for the other tests.
+namespace dots.bot
+
+/// Places a dot for `seat` out of turn.
+fn dot(mut m: dots.rules.Match, seat: u64, x: u64, y: u64) fails { dots.rules.Refusal } {
+    m.turn = seat
+    let _ = m.apply(seat, .Place(m.position.sheet.at(x, y)))?
+}
+
+fn think(mut b: Bot, m: dots.rules.Match, level: Level) -> u64 {
+    b.start(m, level)
+    // Bounded: no decision needs anywhere near this many jobs.
+    for _ in 0..200000 { if b.step(m, 1) is .Some(at) { return at } }
+    std.u64.MAX
+}
+
+/// A whole match between bots, each with its own level. A move the rules refuse fails the test.
+fn play_out(sheet: dots.rules.Sheet, levels: [Level], seed: u64) -> dots.rules.Match fails { dots.rules.Refusal } {
+    let m = dots.rules.Match.new(sheet, levels.len)
+    let bots: Vec<Bot> = []
+    for i in 0..levels.len { bots.push(Bot.new(seed * 10 + i)) }
+    while m.ending.is_none() {
+        let seat = m.turn
+        let at = think(mut bots[seat], m, levels[seat])
+        let _ = m.apply(seat, .Place(at))?
+    }
+    m
+}
+
+fn replay(m: dots.rules.Match, moves: u64) -> dots.rules.Match fails { dots.rules.Refusal } {
+    let out = dots.rules.Match.new(m.position.sheet, m.players)
+    for i in 0..moves { let _ = out.apply(out.turn, .Place(m.moves[i]))? }
+    out
+}
+
+/// Three dots of seat 1 in a row, surrounded by seat 0 except for one gap at (13, 7).
+fn almost_caught(players: u64) -> dots.rules.Match fails { dots.rules.Refusal } {
+    let m = dots.rules.Match.new(dots.rules.Sheet.medium(), players)
+    for x in 10..13 { dot(mut m, 1, x, 7)? }
+    for x in 10..13 { dot(mut m, 0, x, 6)?; dot(mut m, 0, x, 8)? }
+    dot(mut m, 0, 9, 7)?
+    m
+}

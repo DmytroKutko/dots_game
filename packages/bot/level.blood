@@ -1,0 +1,17 @@
+namespace dots.bot
+
+@derive(Copy, Eq, Show) pub enum Level { Easy, Medium, Hard }
+
+/// How a level thinks. `reach`: how far from existing dots it looks; `cut`: sees enclosures up to this
+/// many dots away; `depth`: moves ahead in capture fights; `wide`: moves checked for them; `noise`: random
+/// part in hundredths of a dot; `blind`: chance in percent to miss the opponent's answer to a move;
+/// `deep`: best moves also checked against every nearby reply; `trust`: weight of that reply in percent.
+@derive(Copy) struct Style { reach: u64, cut: u64, depth: u64, wide: u64, noise: u64, blind: u64, deep: u64, trust: i64 }
+
+fn style(level: dots.bot.Level) -> Style {
+    match level {
+        .Easy => Style { reach: 2, cut: 3, depth: 1, wide: 20, noise: 60, blind: 8, deep: 0, trust: 0 }
+        .Medium => Style { reach: 2, cut: 3, depth: 1, wide: 24, noise: 60, blind: 0, deep: 0, trust: 0 }
+        .Hard => Style { reach: 3, cut: 6, depth: 4, wide: 60, noise: 3, blind: 0, deep: 12, trust: 30 }
+    }
+}

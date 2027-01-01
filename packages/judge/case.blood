@@ -1,0 +1,73 @@
+/// The words the server and the judge exchange, as JSON. They have their own shape, so that renaming
+/// something in the rules never breaks matches that are already stored.
+namespace dots.judge
+
+/// `kind`:
+/// - `place`: a dot at point `at`;
+/// - `surrender`;
+/// - `timeout`: `seat` noticed that the player to move has run out of time;
+/// - `offer`: to finish the match now; `accept` and `decline` answer it.
+///
+/// `t`: milliseconds from the start of the match, by the server's clock.
+@derive(std.Json) struct CommandDto { seat: u64, kind: str, at: u64 = 0, t: u64 = 0 }
+
+/// `sheet`: `small`, `medium` or `large`. `commands`: everything accepted so far, in order. Without
+/// `next` the answer only describes the match.
+@derive(std.Json) struct CaseDto { sheet: str, players: u64, commands: Vec<CommandDto>, next: Option<CommandDto> = .None }
+
+/// An offer to finish that waits for answers until `until`.
+@derive(std.Json) struct OfferDto { seat: u64, until: u64, accepted: Vec<u64> }
+
+/// `status`:
+/// - `accepted`: `next` counts; the rest describes the match after it.
+/// - `refused`: the rules do not allow `next`; `reason` says why, the rest describes the match without it.
+/// - `broken`: the question itself makes no sense. `reason` says what is wrong, and for a stored
+///   command that the rules refuse, `broken_at` is its number. The rest is empty.
+///
+/// `turn_ends`: when the player to move runs out of time.
+@derive(std.Json) struct VerdictDto {
+    status: str
+    reason: str = ""
+    broken_at: u64 = 0
+    turn: u64 = 0
+    turn_ends: u64 = 0
+    scores: Vec<u64> = []
+    standing: Vec<str> = []
+    offer: Option<OfferDto> = .None
+    ending: str = ""
+    winners: Vec<u64> = []
+}
+
+fn sheet_of(word: str) -> Option<dots.rules.Sheet> {
+    match word {
+        "small" => .Some(dots.rules.Sheet.small())
+        "medium" => .Some(dots.rules.Sheet.medium())
+        "large" => .Some(dots.rules.Sheet.large())
+        _ => .None
+    }
+}
+
+fn word_of(r: dots.rules.Refusal) -> str {
+    match r {
+        .Over => "over"
+        .NoSuchSeat => "no_such_seat"
+        .NotYourTurn => "not_your_turn"
+        .AlreadyOut => "already_out"
+        .OffTheSheet => "off_the_sheet"
+        .Taken => "taken"
+        .Closed => "closed"
+    }
+}
+
+fn standing_word(s: dots.rules.Standing) -> str {
+    match s { .Absent => "absent", .Playing => "playing", .Surrendered => "surrendered", .OutOfTime => "out_of_time" }
+}
+
+fn ending_word(e: Option<dots.rules.Ending>) -> str {
+    match e {
+        .None => ""
+        .Some(.SheetFull) => "sheet_full"
+        .Some(.Agreed) => "agreed"
+        .Some(.LastStanding) => "last_standing"
+    }
+}

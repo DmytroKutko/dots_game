@@ -1,0 +1,184 @@
+/// The game in a Windows window: opens it, passes input on and keeps time.
+///
+/// `--headless-render FILE --frames N` is understood by the UI library and draws into a picture instead;
+/// together with `--scene NAME` it shows a prepared match, the same on every run. `--size 360x640`,
+/// `--touch` and `--offer` show how a phone or a tablet lays it out. `--profile NAME` keeps settings in
+/// another folder, so that two players can sit at one computer. `--language de` pretends that Windows speaks it.
+namespace dots.windows
+
+/// Small parts of Windows that `ui` links but does not wrap.
+extern service Desktop {
+    /// First word: bit 0 is set when applications should use the light theme.
+    fn appearance(mut words: [u32]) -> u32 = "blood_win_system_appearance"
+    fn hwnd_of(host: u64) -> u64 = "blood_win_hwnd_for_host"
+    fn is_iconic(hwnd: u64) -> i32 = "IsIconic"
+    /// The lowest ten bits are the language, the rest its country.
+    fn speaks() -> u16 = "GetUserDefaultUILanguage"
+}
+
+const WIDTH: f32 = 1280.0
+const HEIGHT: f32 = 800.0
+const MIN_W: f32 = 760.0
+const MIN_H: f32 = 560.0
+
+pub fn main() -> u8 { provide { ui.WindowHost, std.sys.Host, Desktop, Net } { run() } }
+
+fn on(mut a: dots.view.App, move msg: dots.view.Msg, move cmds: ui.Cmds<dots.view.Msg>) -> ui.Cmds<dots.view.Msg> {
+    a.hear(move msg)
+    move cmds
+}
+
+fn run() -> u8 needs { ui.WindowHost, Desktop, Net, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Fs } {
+    let args = std.os.args()
+    let scene = after(args, "--scene")
+    let scripted = scene.is_some()
+    let seed = if scripted { 5 } else { std.perf.now_ns() }
+    let a = dots.view.App.new(seed)
+    a.screen.w = WIDTH
+    a.screen.h = HEIGHT
+    if after(args, "--size") is .Some(size) {
+        if sides(size) is .Some(found) {
+            a.screen.w = found.0
+            a.screen.h = found.1
+        }
+    }
+    dots.bridge.give(mut a, "language\n${after(args, "--language") ?? (if scripted { "uk" } else { tongue() })}")
+    a.system_calm = has(args, "--calm")
+    a.system_dark = if scripted { has(args, "--dark") } else { system_dark() }
+    // Pictures always look the same, so they neither read settings nor talk to a server.
+    let device = Device.open(folder(), after(args, "--profile") ?? "io.github.dkutko.dotsgame")
+    if !scripted { device.start(mut a) }
+    if scene is .Some(name) {
+        if !stage(mut a, name) {
+            std.sys.Stdio.eprintln("unknown scene; known: $SCENES")
+            return 2
+        }
+    }
+    if has(args, "--touch") {
+        a.screen.touching = true
+        a.screen.hear(.ZoomIn)
+    }
+    if has(args, "--offer") { a.screen.offered = .Some(a.screen.play.game.position.sheet.at(8, 8)) }
+    a.frame(0.0)
+
+    let window = ui.Window.open(a.screen.w, a.screen.h, a.title(), theme(a.dark()), ui.SurfaceMode.Standard {})
+    if !window.is_open() { return 2 }
+    let _ = window.set_min_size(MIN_W, MIN_H)
+    load_fonts(mut window)
+    let w = ui.Scene.open<dots.view.Msg>(1024, a.screen.w, a.screen.h)
+    let quiet = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
+    let events: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, quiet)
+    let clock = std.time.Timer.start()
+    let last: u64 = 0
+    let frames: u64 = 0
+    let ticked: u64 = 0
+    let work: u64 = 0
+    let looked: f32 = 0.0
+    let focused = true
+    let dark = a.dark()
+    let open = true
+    while open {
+        for i in 0..32u64 { events[i] = quiet }
+        let hidden = Desktop.is_iconic(Desktop.hwnd_of(window.host_handle())) != 0
+        // Events wake the wait; in front, presenting keeps the pace of the display.
+        let wait: u64 = if hidden { 250 } else if focused { 1 } else { 33 }
+        open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 32u64)
+            window.poll_inputs_with(wait, mut into, mut w, mut a, ui.OutlineText {}, dots.view.draw, on)
+        }
+        let began = clock.elapsed_ns()
+        let dt = if scripted { 0.016667 } else { std.num.min<f32>((began - last).to_f32() / 1000000000.0, 0.05) }
+        let passed = began - last
+        last = began
+        if !open || hidden { continue }
+
+        frames += 1
+        // The clock of the window moves only with its events. Without them the springs would stand still
+        // while another player moves, so a quiet frame brings its own tick.
+        if scripted {
+            w.input_with(mut a, .Tick { now_ns: 1_000_000_000_000u64 + frames * 16_666_667 }, dots.view.draw, on)
+        } else if w.now_ns > 0 && w.now_ns == ticked {
+            w.input_with(mut a, .Tick { now_ns: w.now_ns + passed }, dots.view.draw, on)
+        }
+        ticked = w.now_ns
+        for i in 0..32u64 {
+            let e = events[i]
+            if e.kind == ui.engine.EV_FOCUS { focused = true }
+            if e.kind == ui.engine.EV_BLUR { focused = false }
+            if e.kind == ui.engine.EV_DOWN { a.hear(.Splash { x: w.eph.pointer_x, y: w.eph.pointer_y }) }
+        }
+        a.screen.w = w.slab.v.vw
+        a.screen.h = w.slab.v.vh
+        if !scripted {
+            a.screen.mx = w.eph.pointer_x
+            a.screen.my = w.eph.pointer_y
+            looked += dt
+            if looked > 1.0 {
+                looked = 0.0
+                a.system_dark = system_dark()
+            }
+        }
+        if a.dark() != dark {
+            dark = a.dark()
+            let _ = window.set_theme(theme(dark))
+        }
+        a.frame(dt)
+        if !scripted { device.carry(mut a, window.host_handle()) }
+        w.prefer(if a.calm() { .Reduced } else { .Full })
+        a.screen.touch.follow(w)
+        w.invalidate()
+        let kind = w.step_host_with(a, mut window, dots.view.draw)
+        work += clock.elapsed_ns() - began
+        let _ = window.present(mut w, kind, focused)
+    }
+    if scripted { std.sys.Stdio.eprintln("frames=$frames us_per_frame=${work / 1000 / std.num.max<u64>(frames, 1)}") }
+    window.close()
+    0
+}
+
+fn theme(dark: bool) -> ui.tokens.Theme { if dark { .Dark } else { .Light } }
+
+fn system_dark() -> bool needs { Desktop } {
+    let words: [u32; 10] = [0u32; 10]
+    Desktop.appearance(mut words) > 0u32 && words[0] & 1u32 == 0u32
+}
+
+/// The language of Windows as a tag. Windows numbers them, see "Language Identifier Constants".
+fn tongue() -> str needs { Desktop } {
+    match Desktop.speaks().to_u32() & 0x3FFu32 { 0x22u32 => "uk", 0x15u32 => "pl", 0x07u32 => "de", 0x0Au32 => "es", 0x0Cu32 => "fr", 0x10u32 => "it", _ => "en" }
+}
+
+/// Where the game itself lies.
+fn folder() -> str needs { std.sys.Process } {
+    try { std.path.parent_in(std.path.host_flavor(), std.sys.Process.self_path()?)? } catch { std.NotFound | std.sys.IoError => "." }
+}
+
+/// Registers the three weights. Without the file the system font takes their place.
+fn load_fonts(mut window: ui.Window) needs { ui.WindowHost, std.sys.Process, std.sys.Fs } {
+    let os = std.path.host_flavor()
+    let path = std.path.join_in(os, std.path.join_in(os, folder(), "fonts"), "Geologica.ttf")
+    let found = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError => false }
+    if !found { path = "assets/fonts/Geologica.ttf" }
+    for (face, weight) in [(dots.view.kit.REG, 0u8), (dots.view.kit.SEMI, 2u8), (dots.view.kit.BOLD, 3u8)] {
+        if !window.font(face, path, weight) { let _ = window.font(face, "Segoe UI", weight) }
+    }
+}
+
+fn after(args: Vec<str>, flag: str) -> Option<str> {
+    for i in 0..args.len() { if args[i] == flag && i + 1 < args.len() { return .Some(args[i + 1].clone()) } }
+    .None
+}
+
+/// "360x640" as two numbers.
+fn sides(size: str) -> Option<(f32, f32)> {
+    let parts = size.split("x")
+    if parts.len() != 2 { return .None }
+    let (w, h) = (parts[0].parse_u64() ?? 0, parts[1].parse_u64() ?? 0)
+    if w < 100 || h < 100 || w > 4000 || h > 4000 { return .None }
+    .Some((w.to_f32(), h.to_f32()))
+}
+
+fn has(args: Vec<str>, flag: str) -> bool {
+    for a in args { if a == flag { return true } }
+    false
+}

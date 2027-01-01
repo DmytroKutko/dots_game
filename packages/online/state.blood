@@ -1,0 +1,419 @@
+/// The online feature: what the player asked for, what the server said, and what to ask next.
+///
+/// Requests go one at a time, so answers never overtake each other. News are fetched by asking again:
+/// often in a match, seldom in the menu. See docs/decisions/0008-online-client.md.
+namespace dots.online
+
+/// Why a request was sent, so that its answer finds its place.
+@derive(Eq) enum Purpose { Enter, Renew, Naming(str), Look, Find, Play(dots.online.Step), Say, Lobby, Room }
+
+@derive(Eq) struct Job { path: str, body: str, purpose: Purpose }
+
+pub struct State {
+    pub account: dots.online.Account = .Away
+    /// The name the server has confirmed.
+    pub name: str = ""
+    pub trouble: Option<dots.online.Trouble> = .None
+    pub room: Option<dots.online.Room> = .None
+    pub search: Option<dots.online.Search> = .None
+    pub invites: Vec<dots.online.Invite> = []
+    pub recent: Vec<dots.online.Person> = []
+    /// The answer to the last search by name.
+    pub found: Option<dots.online.Person> = .None
+    pub invited: Vec<str> = []
+    pub live: Option<dots.online.Live> = .None
+    /// A dot of this player that the server has not confirmed yet.
+    pub pending: Option<dots.online.Step> = .None
+    /// The server has not answered for a while.
+    pub lost: bool = false
+    /// The refresh token: whoever has it is this player, so it is kept on this device only.
+    pub session: str = ""
+    priv token: str = ""
+    priv queue: Vec<Job> = []
+    priv flying: Option<Job> = .None
+    priv flight: u64 = 0
+    /// Seconds since the request left, and since the last look.
+    priv flown: f32 = 0.0
+    priv rested: f32 = 0.0
+    /// After a failure nothing is sent for so many seconds.
+    priv pause: f32 = 0.0
+    priv rng: u64 = 1
+    /// The match whose first picture is on its way.
+    priv watched: str = ""
+}
+
+/// Nothing is asked of the server until `Opened`.
+pub fn State.new() -> dots.online.State { State {} }
+
+pub enum Event {
+    /// Something online is needed. `session` and `name` are what this device has kept; `seed` must be
+    /// different every time.
+    Opened { session: str, name: str, seed: u64 }
+    /// `status` is that of HTTP, 0 when there was no answer at all.
+    Answered { id: u64, status: u64, body: str }
+    Waited(f32)
+    Named(str)
+    QuickAsked
+    SearchStopped
+    RoomAsked(dots.rules.Sheet)
+    RoomEntered(str)
+    RoomLeft
+    SheetPicked(dots.rules.Sheet)
+    RoomStarted
+    Sought(str)
+    Invited(str)
+    InviteDeclined(str)
+    Placed(u64)
+    Surrendered
+    Offered
+    Replied(bool)
+    MatchLeft
+    TroubleSeen
+}
+
+pub enum Effect {
+    Ask(dots.online.Request)
+    /// The session or the name has changed and must survive the end of the program.
+    Keep { session: str, name: str }
+}
+
+/// Longer than the server ever needs.
+const PATIENCE: f32 = 15.0
+const PAUSE: f32 = 2.0
+/// Seconds between two looks.
+const EVERY_MATCH: f32 = 1.2
+const EVERY_ROOM: f32 = 2.0
+const EVERY_SEARCH: f32 = 3.0
+const EVERY_MENU: f32 = 10.0
+/// Other players claim the time a little later, so that they do not all speak at once.
+const CLAIM: f32 = 1.0
+
+pub fn reduce(mut s: dots.online.State, move event: dots.online.Event) -> Vec<dots.online.Effect> {
+    let out: Vec<dots.online.Effect> = []
+    match move event {
+        .Opened { session, name, seed } => {
+            if s.account != .Away { return [] }
+            s.rng = seed
+            s.session = move session
+            s.name = move name
+            s.account = .Entering
+            s.enter()
+        }
+        .Answered { id, status, body } => {
+            if id != s.flight { return [] }
+            let .Some(job) = s.flying.clone() else { return [] }
+            s.flying = .None
+            s.hear(move job, status, body, mut out)
+        }
+        .Waited(seconds) => s.wait(seconds)
+        .Named(name) => {
+            s.trouble = .None
+            s.ask("profile", std.json.encode(NameDto { name: name.clone() }), .Naming(name.clone()))
+        }
+        .QuickAsked => {
+            s.trouble = .None
+            if s.search.is_none() { s.search = .Some(Search { players: 1, seconds: 0.0 }) }
+            s.ask("lobby", action("search"), .Lobby)
+        }
+        .SearchStopped => {
+            s.search = .None
+            s.ask("lobby", action("cancel"), .Lobby)
+        }
+        .RoomAsked(sheet) => { s.trouble = .None; s.invited = []; s.ask("rooms", std.json.encode(SheetAskDto { action: "create", sheet: word_of(sheet) }), .Room) }
+        .RoomEntered(code) => { s.trouble = .None; s.ask("rooms", std.json.encode(CodeAskDto { action: "join", code: code.clone() }), .Room) }
+        .RoomLeft => { s.room = .None; s.ask("rooms", action("leave"), .Room) }
+        .SheetPicked(sheet) => {
+            if s.room is .Some(r) { s.room = .Some(Room { code: r.code.clone(), sheet, players: r.players.clone() }) }
+            s.ask("rooms", std.json.encode(SheetAskDto { action: "sheet", sheet: word_of(sheet) }), .Room)
+        }
+        .RoomStarted => { s.trouble = .None; s.ask("rooms", action("start"), .Room) }
+        .Sought(name) => { s.trouble = .None; s.found = .None; s.ask("lobby", std.json.encode(NameAskDto { action: "find", name: name.clone() }), .Find) }
+        .Invited(name) => {
+            s.trouble = .None
+            s.invited.push(name.clone())
+            s.ask("lobby", std.json.encode(NameAskDto { action: "invite", name: name.clone() }), .Find)
+        }
+        .InviteDeclined(code) => {
+            s.invites = [i.clone() for i in s.invites if i.code != code]
+            s.ask("lobby", std.json.encode(CodeAskDto { action: "decline", code: code.clone() }), .Lobby)
+        }
+        .Placed(at) => {
+            let seat = if s.live is .Some(m) { m.seat } else { return [] }
+            if s.pending.is_some() { return [] }
+            s.pending = .Some(Step { seat, what: .Place(at) })
+            s.play("place", .Some(at), .Play(Step { seat, what: .Place(at) }))
+        }
+        .Surrendered => {
+            let seat = if s.live is .Some(m) { m.seat } else { return [] }
+            s.play("surrender", .None, .Play(Step { seat, what: .Surrender }))
+        }
+        .Offered => s.play("offer", .None, .Say)
+        .Replied(yes) => s.play(if yes { "accept" } else { "decline" }, .None, .Say)
+        .MatchLeft => { s.live = .None; s.pending = .None }
+        .TroubleSeen => { s.trouble = .None }
+    }
+    s.send(mut out)
+    move out
+}
+
+fn action(word: str) -> str { std.json.encode(ActionDto { action: word.clone() }) }
+
+/// Whether the player waits for an answer to something they have pressed.
+pub fn State.is_busy(s: dots.online.State) -> bool {
+    if s.account == .Entering { return true }
+    let .Some(job) = s.flying else { return s.queue.len() > 0 }
+    job.purpose != .Look
+}
+
+// ---- Sending -----------------------------------------------------------------------------------
+
+/// Opens the account this device already has, or a new one without a name.
+fn State.enter(mut s: dots.online.State) {
+    let job = if s.session.is_empty() { Job { path: "/auth/v1/signup", body: "{}", purpose: .Enter } } else { renewal(s.session) }
+    s.hurry(move job)
+}
+
+/// Before everything that waits.
+fn State.hurry(mut s: dots.online.State, move job: Job) {
+    let queue: Vec<Job> = [move job]
+    for j in s.queue { queue.push(j.clone()) }
+    s.queue = move queue
+}
+
+fn renewal(session: str) -> Job { Job { path: "/auth/v1/token?grant_type=refresh_token", body: std.json.encode(RefreshDto { refresh_token: session.clone() }), purpose: .Renew } }
+
+fn State.ask(mut s: dots.online.State, name: str, move body: str, move purpose: Purpose) { s.queue.push(Job { path: "/functions/v1/$name", body, purpose }) }
+
+fn State.play(mut s: dots.online.State, kind: str, at: Option<u64>, move purpose: Purpose) {
+    let .Some(m) = s.live else { return }
+    let (in_match, version) = (m.id.clone(), m.version)
+    let id = s.uuid()
+    let body = match at {
+        .Some(point) => std.json.encode(PlaceDto { action: "play", in_match, version, id, kind: kind.clone(), at: point })
+        .None => std.json.encode(PlayDto { action: "play", in_match, version, id, kind: kind.clone() })
+    }
+    s.ask("match", move body, move purpose)
+}
+
+fn State.look(mut s: dots.online.State) {
+    s.rested = 0.0
+    if s.live is .Some(m) {
+        s.ask("match", std.json.encode(MatchAskDto { action: "look", id: m.id.clone() }), .Look)
+    } else if s.search.is_some() {
+        s.ask("lobby", action("search"), .Look)
+    } else {
+        s.ask("lobby", action("look"), .Look)
+    }
+}
+
+fn State.send(mut s: dots.online.State, mut out: Vec<dots.online.Effect>) {
+    if s.flying.is_some() || s.queue.len() == 0 || s.pause > 0.0 { return }
+    let opening = s.queue[0].purpose == .Enter || s.queue[0].purpose == .Renew
+    if s.token.is_empty() && !opening { return }
+    let job = s.queue[0].clone()
+    s.queue = [s.queue[i].clone() for i in 1..s.queue.len()]
+    s.flight += 1
+    s.flown = 0.0
+    out.push(.Ask(Request { id: s.flight, path: job.path.clone(), token: if opening { "" } else { s.token.clone() }, body: job.body.clone() }))
+    s.flying = .Some(move job)
+}
+
+fn State.wait(mut s: dots.online.State, seconds: f32) {
+    if s.account == .Away { return }
+    s.flown += seconds
+    s.pause = std.num.max<f32>(s.pause - seconds, 0.0)
+    s.rested += seconds
+    if s.search is .Some(search) { s.search = .Some(Search { seconds: search.seconds + seconds, ..search }) }
+    let silent = false
+    if s.live is .Some(known) {
+        if known.ending == .Going && s.pending.is_none() {
+            let m = known.clone()
+            m.left = std.num.max<f32>(m.left - seconds, 0.0)
+            if m.left <= 0.0 { m.late += seconds }
+            // The game of the player to move says it first; the others follow if that player has gone.
+            if m.late > CLAIM + 0.4 * ((m.seat + m.names.len() - m.turn) % m.names.len()).to_f32() { m.late = 0.0; silent = true }
+            s.live = .Some(move m)
+        }
+    }
+    if silent && !s.is_busy() { s.play("timeout", .None, .Say) }
+    if s.flying is .Some(_) {
+        if s.flown < PATIENCE { return }
+        // An answer that comes now would have an old number and be ignored.
+        let late = std.mem.replace(mut s.flying, .None)
+        s.flight += 1
+        if move late is .Some(job) { s.failed(move job) }
+        return
+    }
+    if s.queue.len() > 0 || s.account != .Ready { return }
+    let over = if s.live is .Some(m) { m.ending != .Going } else { false }
+    let every = if s.live.is_some() { EVERY_MATCH } else if s.search.is_some() { EVERY_SEARCH } else if s.room.is_some() { EVERY_ROOM } else { EVERY_MENU }
+    if s.rested >= every && !over { s.look() }
+}
+
+// ---- Answers -----------------------------------------------------------------------------------
+
+/// No answer, or the server itself is ill: what matters is asked again, and the same command sent twice
+/// counts once.
+fn State.failed(mut s: dots.online.State, move job: Job) {
+    s.lost = true
+    s.rested = 0.0
+    s.pause = PAUSE
+    match job.purpose {
+        .Look => {}
+        .Play(_) | .Renew => s.hurry(move job)
+        .Enter => {
+            s.account = .Away
+            s.queue = []
+            s.search = .None
+            s.trouble = .Some(.NoNetwork)
+        }
+        _ => { s.trouble = .Some(.NoNetwork) }
+    }
+}
+
+fn State.hear(mut s: dots.online.State, move job: Job, status: u64, body: str, mut out: Vec<dots.online.Effect>) {
+    if status == 0 || status >= 500 || status == 429 {
+        // Asked again not at once, but after a rest: `wait` lets the time pass.
+        s.failed(move job)
+        return
+    }
+    s.lost = false
+    if job.purpose == .Enter || job.purpose == .Renew { s.entered(job.purpose, status, body, mut out); return }
+    if status == 401 {
+        // The token lives for an hour. The same request goes again with a new one.
+        s.token = ""
+        s.hurry(move job)
+        s.hurry(renewal(s.session))
+        return
+    }
+    if status >= 400 {
+        let said: ErrorDto = try { std.json.decode<ErrorDto>(body)? } catch { std.json.Bad { .. } => ErrorDto {} }
+        s.refused(job.purpose, said.error)
+        return
+    }
+    match job.purpose {
+        .Naming(name) => {
+            let given = try { std.json.decode<NameDto>(body)?.name } catch { std.json.Bad { .. } => name.clone() }
+            s.name = move given
+            s.account = .Ready
+            s.trouble = .None
+            out.push(.Keep { session: s.session.clone(), name: s.name.clone() })
+            s.look()
+        }
+        .Find => {
+            let found: Option<PersonDto> = try { std.json.decode<PersonDto>(body)? }
+            if found is .Some(p) { s.found = .Some(Person { name: p.name, status: status_of(p.status) }) } else { s.trouble = .Some(.Server) }
+        }
+        .Play(_) | .Say => s.judged(job.purpose, body)
+        .Look => { if job.path == "/functions/v1/match" { s.judged(.Look, body) } else { s.placed(body) } }
+        .Lobby | .Room => s.placed(body)
+        .Enter | .Renew => {}
+    }
+}
+
+fn State.entered(mut s: dots.online.State, purpose: Purpose, status: u64, body: str, mut out: Vec<dots.online.Effect>) {
+    let opened: Option<SessionDto> = if status < 400 { try { std.json.decode<SessionDto>(body)? } } else { .None }
+    if opened is .Some(session) {
+        s.token = session.access_token
+        s.session = session.refresh_token
+        if s.account == .Entering { s.account = if s.name.is_empty() { .Nameless } else { .Ready } }
+        out.push(.Keep { session: s.session.clone(), name: s.name.clone() })
+        if s.account == .Ready && s.queue.len() == 0 { s.look() }
+        return
+    }
+    if purpose == .Renew {
+        // The account is gone, for example after the server was set up anew. Another one is opened, and
+        // the name has to be chosen again.
+        s.session = ""
+        s.name = ""
+        s.account = .Entering
+        s.queue = []
+        s.room = .None
+        s.search = .None
+        s.live = .None
+        s.pending = .None
+        s.enter()
+        return
+    }
+    s.account = .Away
+    s.queue = []
+    s.trouble = .Some(.Server)
+}
+
+fn State.refused(mut s: dots.online.State, purpose: Purpose, word: str) {
+    let trouble = trouble_of(word)
+    match purpose {
+        // The name is not on the server any more.
+        .Look | .Lobby | .Room if word == "no_name" => { s.account = .Nameless; s.name = ""; s.search = .None }
+        .Look => { if word == "no_match" { s.live = .None; s.pending = .None } }
+        .Play(_) | .Say => { s.pending = .None; if word == "no_match" { s.live = .None } }
+        .Lobby => { s.search = .None; s.trouble = .Some(trouble) }
+        _ => { s.trouble = .Some(trouble) }
+    }
+}
+
+/// Where the player is now: in a room, in the queue, in a match or nowhere.
+fn State.placed(mut s: dots.online.State, body: str) {
+    let seen: Option<LobbyDto> = try { std.json.decode<LobbyDto>(body)? }
+    let .Some(d) = seen else { s.trouble = .Some(.Server); return }
+    s.room = if d.room is .Some(r) { .Some(Room { code: r.code, sheet: sheet_of(r.sheet), players: [Guest { name: p.name.clone(), host: p.host } for p in r.players] }) } else { .None }
+    s.invites = [Invite { from: i.from.clone(), code: i.code.clone() } for i in d.invites]
+    if d.recent.len() > 0 { s.recent = [Person { name: p.name.clone(), status: status_of(p.status) } for p in d.recent] }
+    if d.search is .Some(q) {
+        // The player may have pressed "cancel" while this answer was on its way.
+        if s.search.is_some() { s.search = .Some(Search { players: q.players, seconds: q.waited.to_f32() / 1000.0 }) }
+    }
+    if d.in_match is .Some(id) {
+        s.search = .None
+        s.room = .None
+        s.rested = 0.0
+        s.ask("match", std.json.encode(MatchAskDto { action: "look", id: id.clone() }), .Look)
+        s.watched = id.clone()
+    }
+}
+
+fn State.judged(mut s: dots.online.State, purpose: Purpose, body: str) {
+    let seen: Option<MatchDto> = try { std.json.decode<MatchDto>(body)? }
+    let .Some(d) = seen else { s.trouble = .Some(.Server); return }
+    if d.names.len() > 0 {
+        let id = if s.live is .Some(m) { m.id.clone() } else { s.watched.clone() }
+        if live_of(id, d) is .Some(fresh) {
+            let m = fresh.clone()
+            if s.live is .Some(known) { if known.version == m.version { m.late = known.late } }
+            s.live = .Some(move m)
+        }
+    } else if s.live is .Some(known) {
+        let m = known.clone()
+        // Only the outcome of our own command: everything before it we have already.
+        if d.status == "accepted" {
+            if purpose is .Play(step) { m.steps.push(step) }
+            m.version = d.version
+        }
+        m.turn = d.state.turn
+        m.left = left_of(d)
+        m.late = 0.0
+        m.offer = offer_of(d.state.offer)
+        m.ending = ending_of(d.state.ending)
+        s.live = .Some(move m)
+    }
+    if purpose is .Play(_) { s.pending = .None }
+}
+
+/// A new name for a command, in the form the server wants.
+@overflow(wrap)
+fn State.uuid(mut s: dots.online.State) -> str {
+    let out = ""
+    let digits = "0123456789abcdef"
+    for i in 0..32u64 {
+        if i == 8 || i == 12 || i == 16 || i == 20 { out.push("-") }
+        s.rng = s.rng + 0x9E3779B97F4A7C15
+        let x = s.rng
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EB
+        let d = (x ^ (x >> 31)) % 16
+        if i == 12 { d = 4 }
+        if i == 16 { d = 8 + d % 4 }
+        out.push(digits[d..d + 1])
+    }
+    out
+}

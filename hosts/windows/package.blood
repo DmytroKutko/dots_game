@@ -1,0 +1,20 @@
+Package {
+    name: "dots.windows"
+    version: "0.1.0"
+    entry: "dots.windows.main"
+    deps: [
+        Dep { name: "dots.match", caps: [] }
+        Dep { name: "dots.rules", caps: [] }
+        Dep { name: "dots.bot", caps: [] }
+        Dep { name: "dots.online" }
+        Dep { name: "dots.view" }
+        Dep { name: "dots.bridge" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["blood_win_system_appearance", "blood_win_hwnd_for_host", "IsIconic", "GetUserDefaultUILanguage", "dots_net_post", "dots_net_take"]
+        windows: Link { c_sources: ["native/net.c"], libs: ["winhttp"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+    }
+    windows: Windows { icon: "assets/dots.ico", product: "Крапки", description: "Крапки" }
+}

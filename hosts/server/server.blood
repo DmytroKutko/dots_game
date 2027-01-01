@@ -1,0 +1,21 @@
+/// What the Supabase functions need from the game, as WebAssembly exports. Every export reads a text
+/// from `input`, writes its answer into `output` and returns the answer's length, or -1 when it does
+/// not fit.
+namespace dots.server
+
+@export("judge")
+pub fn judge(input: [u8], mut output: [u8]) -> i32 { write(dots.judge.judge(read(input)), mut output) }
+
+@export("tidy_name")
+pub fn tidy_name(input: [u8], mut output: [u8]) -> i32 { write(dots.settings.tidy(read(input)), mut output) }
+
+/// Bytes that are not text count as an empty text.
+fn read(input: [u8]) -> str {
+    match try { std.text.from_utf8(input.to_vec())? } { .Ok(text) => text, .Err(_) => "" }
+}
+
+fn write(text: str, mut output: [u8]) -> i32 {
+    if text.len() > output.len { return -1 }
+    for i in 0..text.len() { output[i] = text.byte(i) }
+    text.len().to_i32()
+}

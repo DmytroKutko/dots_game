@@ -1,0 +1,58 @@
+namespace dots.bridge
+
+test "a request and its answer travel as text" {
+    let a = dots.view.App.new(1)
+    assert take(mut a).len() == 0
+    a.hear(.Quick)
+    let notes = take(mut a)
+    assert notes.len() == 1 && notes[0].starts_with("ask\n1\n/auth/v1/signup\n\n")
+    assert take(mut a).len() == 0
+    give(mut a, "answer\n1\n200\n{\"access_token\":\"a\",\n\"refresh_token\":\"r\"}")
+    assert a.online.state.session == "r"
+}
+
+test "choices are kept and come back" {
+    let a = dots.view.App.new(1)
+    a.hear(.PickTheme(2))
+    let notes = take(mut a)
+    assert notes.len() == 1 && notes[0].starts_with("keep\n")
+    let b = dots.view.App.new(2)
+    give(mut b, "kept${notes[0][4..notes[0].len()]}")
+    assert b.settings.state.settings.theme == .Dark
+    // What has just been read is not written again.
+    assert take(mut b).len() == 0
+}
+
+test "noise from a host changes nothing" {
+    let a = dots.view.App.new(1)
+    for note in ["", "answer", "answer\nx\ny", "kept\n{broken", "hello"] { give(mut a, note) }
+    assert a.page == .Menu && take(mut a).len() == 0
+}
+
+test "unknown words in the kept text become the defaults" {
+    assert read_settings(r#"{"name":"Оля","theme":"neon","effects":"calm","new":1}"#) == dots.settings.Settings { name: "Оля", effects: .Calm }
+    assert read_settings("") == dots.settings.Settings {}
+}
+
+test "a link to a room leads there by way of the name" {
+    let a = dots.view.App.new(1)
+    give(mut a, "room\nx-1")
+    assert !a.has_back()
+    give(mut a, "room\nab2-cd3")
+    for _ in 0..90 { a.frame(1.0 / 60.0) }
+    assert a.page == .Nickname
+}
+
+test "the system says its language and the player's choice is kept" {
+    let a = dots.view.App.new(1)
+    give(mut a, "language\npl-PL")
+    assert a.lang() == .Pl
+    give(mut a, "language\nja")
+    assert a.lang() == .En
+    a.hear(.PickLanguage(7))
+    let notes = take(mut a)
+    assert notes.len() == 1
+    let b = dots.view.App.new(2)
+    give(mut b, "kept${notes[0][4..notes[0].len()]}")
+    assert b.lang() == .It
+}

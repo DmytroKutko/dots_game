@@ -1,0 +1,126 @@
+namespace dots.view
+
+fn phone(w: f32, h: f32) -> dots.view.Screen {
+    let s = screen()
+    s.w = w
+    s.h = h
+    s.touching = true
+    s
+}
+
+/// A tap of a finger on a point of the sheet.
+fn tap(mut s: dots.view.Screen, x: u64, y: u64) {
+    let a = s.area()
+    let c = s.sheet.cam(s.play.game, a.w, a.h)
+    let (px, py) = (c.ox + x.to_f32() * c.s, c.oy + y.to_f32() * c.s)
+    s.held = true
+    s.hear(.SheetDown { x: px, y: py, w: a.w, h: a.h })
+    s.frame(0.016)
+    s.hear(.SheetUp { x: px, y: py, w: a.w, h: a.h })
+    s.held = false
+    s.frame(0.016)
+}
+
+test "a tap offers a dot and only the confirmation places it" {
+    let s = phone(390.0, 844.0)
+    tap(mut s, 5, 6)
+    assert s.play.game.moves.len() == 0 && s.offered == .Some(6 * 24 + 5)
+    tap(mut s, 9, 6)
+    assert s.offered == .Some(6 * 24 + 9) && s.sheet.hover == s.offered
+    s.hear(.Confirm)
+    assert s.play.game.moves == [6 * 24 + 9] && s.offered.is_none()
+    s.frame(0.016)
+    s.hear(.Confirm)
+    assert s.play.game.moves.len() == 1
+}
+
+test "a cancelled offer and a taken point place nothing" {
+    let s = phone(390.0, 844.0)
+    tap(mut s, 5, 6)
+    s.hear(.Cancel)
+    s.hear(.Confirm)
+    assert s.play.game.moves.len() == 0
+    tap(mut s, 5, 6)
+    s.hear(.Confirm)
+    s.frame(0.016)
+    tap(mut s, 5, 6)
+    assert s.offered.is_none()
+}
+
+test "the point between two fingers stays under them" {
+    let s = phone(390.0, 844.0)
+    s.frame(0.016)
+    let a = s.area()
+    // Zoomed in first, so that no edge of the sheet is in the way.
+    s.hear(.PinchBegan { x: a.x + 190.0, y: a.y + 300.0 })
+    s.hear(.PinchMoved { x: a.x + 190.0, y: a.y + 300.0, ratio: 2.5 })
+    let before = s.sheet.cam(s.play.game, a.w, a.h)
+    let (fx, fy) = ((190.0 - before.ox) / before.s, (300.0 - before.oy) / before.s)
+    s.hear(.PinchMoved { x: a.x + 200.0, y: a.y + 295.0, ratio: 1.2 })
+    let after = s.sheet.cam(s.play.game, a.w, a.h)
+    assert (after.s / before.s - 1.2).abs() < 0.01
+    assert ((200.0 - after.ox) / after.s - fx).abs() < 0.02
+    assert ((295.0 - after.oy) / after.s - fy).abs() < 0.02
+}
+
+test "a pinch never leaves the limits and drops the press under the first finger" {
+    let s = phone(390.0, 844.0)
+    let a = s.area()
+    s.hear(.SheetDown { x: 100.0, y: 300.0, w: a.w, h: a.h })
+    s.hear(.PinchBegan { x: 150.0, y: 300.0 })
+    for _ in 0..20u64 { s.hear(.PinchMoved { x: 150.0, y: 300.0, ratio: 3.0 }) }
+    assert s.sheet.zoom == 4.0
+    for _ in 0..20u64 { s.hear(.PinchMoved { x: 150.0, y: 300.0, ratio: 0.2 }) }
+    assert s.sheet.zoom == 1.0
+    s.hear(.SheetUp { x: 100.0, y: 300.0, w: a.w, h: a.h })
+    assert s.offered.is_none()
+}
+
+test "only the size of the window chooses the layout" {
+    for (w, h, shape) in [
+        (360.0f32, 640.0f32, Shape.Tall), (394.0f32, 853.0f32, Shape.Tall), (834.0f32, 1194.0f32, Shape.Tall),
+        (640.0f32, 360.0f32, Shape.Short), (853.0f32, 394.0f32, Shape.Short),
+        (1194.0f32, 834.0f32, Shape.Wide), (760.0f32, 560.0f32, Shape.Wide), (1280.0f32, 800.0f32, Shape.Wide),
+    ] {
+        let s = phone(w, h)
+        assert s.shape() == shape
+        let a = s.area()
+        assert a.x >= 0.0 && a.y >= 0.0 && a.x + a.w <= w && a.y + a.h <= h
+        assert a.h >= 200.0
+    }
+}
+
+test "system bars take room from the sheet" {
+    let s = phone(394.0, 853.0)
+    let free = s.area()
+    s.insets = ui.Insets { left: 0.0, top: 40.0, right: 0.0, bottom: 24.0 }
+    let less = s.area()
+    assert less.y == free.y + 40.0 && less.h == free.h - 64.0
+}
+
+test "a phone on its side gives the sheet its whole height" {
+    for (w, h, players) in [(640.0f32, 360.0f32, 2u64), (853.0f32, 394.0f32, 2u64), (640.0f32, 360.0f32, 4u64)] {
+        let s = phone(w, h)
+        s.play.game.players = players
+        let a = s.area()
+        assert a.y == 0.0 && a.h == h && a.w >= w * 0.6
+        // The small map takes only what the players and the buttons have left.
+        if s.map() is .Some(m) { assert m.w <= PANEL_W && s.players_h() + m.h + 2.0 * PANEL_BUTTON < h }
+    }
+}
+
+test "three and four players stand as a grid only where a row has no room" {
+    for (w, h, players, grid) in [
+        (360.0f32, 640.0f32, 2u64, false), (360.0f32, 640.0f32, 3u64, true), (394.0f32, 853.0f32, 4u64, true),
+        (853.0f32, 394.0f32, 2u64, false), (853.0f32, 394.0f32, 4u64, true),
+        (834.0f32, 1194.0f32, 4u64, false), (1194.0f32, 834.0f32, 4u64, false),
+    ] {
+        let s = phone(w, h)
+        let before = s.area()
+        s.play.game.players = players
+        assert s.grid() == grid
+        let a = s.area()
+        // A taller header takes its height from the sheet and nothing else moves.
+        assert a.y + a.h == before.y + before.h
+    }
+}

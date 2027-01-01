@@ -17,7 +17,7 @@ Modern stationery: a quiet neutral frame around a white sheet of squared paper, 
 
 Default theme: system. The Settings screen switches between System, Light and Dark.
 
-## Board (same in both themes)
+## Sheet (same in both themes)
 
 | Element | Value |
 | --- | --- |
@@ -47,8 +47,11 @@ Default theme: system. The Settings screen switches between System, Light and Da
 
 Reference sizes: web 1440×900, tablet 834×1194, phone 390×844. The host lobby and rules are taller and scroll.
 
-* **Web:** controls in a left panel, board or form on the right. During play the players are on top and the board fills the width.
-* **Tablet and phone:** controls stack around the board. During play a minimap shows the visible part, and the confirm bar stays at the bottom.
+* **Web:** controls in a left panel, sheet or form on the right. During play the players are on top and the sheet fills the width.
+* **Tablet and phone:** controls stack around the sheet. During play a minimap shows the visible part, and the confirm bar stays at the bottom. Three and four players stand on a phone as a grid of two columns, not in one row as in the picture: whole names fit that way. A phone on its side has the sheet over the whole height and a panel on the right.
+* **Every screen around a match** goes from the choices at the top to one main button, which stays at the bottom and never scrolls away. A phone on its side puts the heading into the top bar, and all controls fit without scrolling: the menu becomes a grid, and levels, names and half of the rules move to the other side.
+* **Above a keyboard** only the line being written stays; Enter does what the main button would do.
+* **Online** the player on turn has the time left beside the name, in a grid too.
 
 ## Screens
 
@@ -56,12 +59,14 @@ Reference sizes: web 1440×900, tablet 834×1194, phone 390×844. The host lobby
 | --- | --- |
 | `main_menu` | Main menu |
 | `quick_start_not_enough_players` | Quick match, too few players after 30 seconds |
-| `host_lobby` | Friends room for the host: invites, board size, turn time |
-| `local_setup` | One device: number of players, names, board size |
+| `host_lobby` | Friends room for the host: invites, sheet size, turn time |
+| `local_setup` | One device: number of players, names, sheet size |
 | `game_2_players`, `game_4_players` | Match in progress (online, with timer) |
 | `finish_match` | Offer to finish or surrender |
 | `match_result` | Final score |
 | `rules` | Rules |
 | `settings` | Theme choice |
 
-Not designed yet: active search, guest lobby, bot and one-device matches without the timer, reconnecting, sign-in and profile. Names, scores and the room code are sample data.
+The turn time choice in `host_lobby` is out of date: every online turn has 60 seconds, so leave that control out.
+
+The pictures do not show the search, the room of a guest, the bot setup and the nickname; they follow the same rules in `packages/view`. Where a picture has the main button in the middle of the choices, the rule above wins. Names, scores and the room code are sample data.

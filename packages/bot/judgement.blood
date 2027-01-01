@@ -1,0 +1,135 @@
+/// What a quiet move is worth when nothing is captured right away.
+namespace dots.bot
+
+/// Value of needing `n` more dots, per dot enclosed: as a target of ours, or as our own danger.
+fn target(n: u64) -> i64 { match n { 0 => 60, 1 => 34, 2 => 25, 3 => 16, 4 => 9, 5 => 5, 6 => 2, _ => 0 } }
+fn danger(n: u64) -> i64 { match n { 0 => 90, 1 => 60, 2 => 36, 3 => 20, 4 => 11, 5 => 6, 6 => 3, _ => 0 } }
+
+/// Standing of the dots in `stack` (owned by `seat`) for the hero.
+fn Scratch.standing(mut b: Scratch, seat: u64, cut: u64) -> i64 {
+    if b.stack.len() == 0 { return 0 }
+    if seat != b.hero {
+        let n = b.missing(b.hero, cut)
+        if n > cut { return 0 }
+        return target(n) * std.num.min(b.list.len(), 12).to_i64()
+    }
+    let worst: i64 = 0
+    let size = b.stack.len()
+    let keep: Vec<u64> = []
+    if b.players > 2 { for x in b.stack { keep.push(x) } }
+    for i in 1..b.players {
+        let foe = (seat + i) % b.players
+        if !b.alive[foe] { continue }
+        if i > 1 {
+            b.stack.clear()
+            for x in keep { b.stack.push(x) }
+        }
+        let n = b.missing(foe, cut)
+        if n <= cut { worst = std.num.min(worst, 0 - danger(n) * std.num.min(size, 12).to_i64()) }
+    }
+    worst
+}
+
+fn Scratch.push_group(mut b: Scratch, id: u64) {
+    let g = b.groups[id - 1]
+    for i in g.from..g.to {
+        let x = b.members[i]
+        if b.cell[x] & PREY != 0u8 { b.stack.push(x) }
+    }
+}
+
+/// How group `id` stands now; remembered until groups are labelled again.
+fn Scratch.worth(mut b: Scratch, id: u64, cut: u64) -> i64 {
+    if b.groups[id - 1].worth == UNKNOWN {
+        b.stack.clear()
+        b.push_group(id)
+        let seat = b.groups[id - 1].seat
+        let v = b.standing(seat, cut)
+        b.groups[id - 1].worth = v
+    }
+    b.groups[id - 1].worth
+}
+
+/// Quiet value of a hero move: how it changes the standing of the groups around, plus shape.
+/// Needs groups labelled on the current position.
+fn Scratch.judge(mut b: Scratch, at: u64, cut: u64) -> i64 {
+    let px = at % b.row - 1
+    let py = at / b.row - 1
+    let value = b.shape(at, px, py)
+    if cut == 0 { return value }
+    let ids: [u64; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let n: u64 = 0
+    let x0 = if px > 3 { px - 3 } else { 0 }
+    let y0 = if py > 3 { py - 3 } else { 0 }
+    for y in y0..std.num.min(py + 4, b.h) {
+        for x in x0..std.num.min(px + 4, b.w) {
+            let id = b.group[b.cell_at(x, y)]
+            if id == 0 || n == 12 { continue }
+            let known = false
+            for i in 0..n { if ids[i] == id { known = true } }
+            if !known { ids[n] = id; n += 1 }
+        }
+    }
+    let before: i64 = 0
+    for i in 0..n { before += b.worth(ids[i], cut) }
+    let was = b.cell[at]
+    b.cell[at] = (b.hero + 1).to_u8() | PREY
+    // Groups the new dot joins become one.
+    let joined: [bool; 12] = [false, false, false, false, false, false, false, false, false, false, false, false]
+    for k in 0..8 {
+        let y = b.nb(at, k)
+        if !owns(b.cell[y], b.hero) { continue }
+        for i in 0..n { if ids[i] == b.group[y] { joined[i] = true } }
+    }
+    let now: i64 = 0
+    b.stack.clear()
+    b.stack.push(at)
+    for i in 0..n { if joined[i] { b.push_group(ids[i]) } }
+    now += b.standing(b.hero, cut)
+    for i in 0..n {
+        if joined[i] { continue }
+        let g = b.groups[ids[i] - 1]
+        b.stack.clear()
+        b.push_group(ids[i])
+        now += b.standing(g.seat, cut)
+    }
+    b.cell[at] = was
+    value + now - before
+}
+
+/// Looks: linked but not clumped, near the action, away from the rim.
+fn Scratch.shape(b: Scratch, at: u64, px: u64, py: u64) -> i64 {
+    let v: i64 = 0
+    let rim = std.num.min(std.num.min(px, b.w - 1 - px), std.num.min(py, b.h - 1 - py))
+    if rim == 0 { v -= 30 } else if rim == 1 { v -= 12 }
+    let touch: u64 = 0
+    let link: u64 = 0
+    let foes: u64 = 0
+    let x0 = if px > 2 { px - 2 } else { 0 }
+    let y0 = if py > 2 { py - 2 } else { 0 }
+    for y in y0..std.num.min(py + 3, b.h) {
+        for x in x0..std.num.min(px + 3, b.w) {
+            let c = b.cell[b.cell_at(x, y)]
+            if c & WALL == 0u8 { continue }
+            let dx = if x > px { x - px } else { px - x }
+            let dy = if y > py { y - py } else { py - y }
+            let far = std.num.max(dx, dy)
+            if owns(c, b.hero) {
+                if far == 1 { touch += 1 } else if dx + dy < 4 { link += 1 }
+            } else if far == 1 { foes += 2 } else { foes += 1 }
+        }
+    }
+    if link > 0 { v += 8 }
+    if touch == 1 { v += 6 } else if touch > 2 { v -= 8 * (touch - 2).to_i64() }
+    v += std.num.min(foes, 4).to_i64() * 3
+    v + b.fresh(b.last, px, py) + b.fresh(b.prev, px, py) / 2
+}
+
+/// Bonus for staying near a recent move.
+fn Scratch.fresh(b: Scratch, at: u64, px: u64, py: u64) -> i64 {
+    if at == 0 { return 0 }
+    let x = at % b.row - 1
+    let y = at / b.row - 1
+    let d = std.num.max(if x > px { x - px } else { px - x }, if y > py { y - py } else { py - y })
+    if d < 6 { 14 - 2 * d.to_i64() } else { 0 }
+}

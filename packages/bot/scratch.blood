@@ -1,0 +1,326 @@
+/// The bot's scratch board: a flat copy of the position where moves and captures are tried and
+/// taken back quickly. Dots connect in eight directions, so a dot is enclosed exactly when it cannot
+/// walk to the edge of the sheet in four directions without stepping on a live dot of the encloser.
+namespace dots.bot
+
+/// Cell bits: 1..4 in the low bits is the seat (+1) whose active dot stands here.
+const WALL: u8 = 7u8
+/// Active dot that can still be captured.
+const PREY: u8 = 8u8
+/// Free playable intersection.
+const FREE: u8 = 16u8
+/// One-cell frame around the field.
+const OUT: u8 = 32u8
+
+/// Worth of one captured dot. Captures between two other seats count less.
+const DOT: i64 = 100
+const OTHERS: i64 = 40
+
+/// `Group.worth` not worked out yet.
+const UNKNOWN: i64 = -1000000
+
+/// Connected dots of one seat: a slice of `Scratch.members`. `worth` is its standing for the hero
+/// (positive: a good target, negative: in danger).
+@derive(Copy) struct Group { seat: u64, from: u64, to: u64, worth: i64 }
+
+@derive(Copy) struct Old { at: u64, was: u8 }
+
+struct Scratch {
+    w: u64
+    h: u64
+    /// Cells per row including the frame.
+    row: u64
+    players: u64
+    alive: [bool; 4]
+    /// The seat we think for.
+    hero: u64
+    last: u64
+    prev: u64
+    /// Positions `settle` may still look at.
+    nodes: u64
+    cell: Vec<u8>
+    /// Seat + 1 whose territory border runs diagonally through the square south-east of the cell.
+    cross: Vec<u8>
+    close: Vec<bool>
+    /// Neighbour offsets clockwise from east, biased by `row + 1`; even ones are orthogonal.
+    dirs: [u64; 8]
+    seen: Vec<u32>
+    stamp: u32
+    list: Vec<u64>
+    undo: Vec<Old>
+    group: Vec<u64>
+    groups: Vec<Group>
+    members: Vec<u64>
+    // Flow used to count the dots missing for an enclosure. States are 2 * cell (+1 once through).
+    flow: Vec<i8>
+    used: Vec<bool>
+    dirty: Vec<u64>
+    mark: Vec<u32>
+    tick: u32
+    from: Vec<u64>
+    way: Vec<u8>
+    stack: Vec<u64>
+}
+
+fn Scratch.new() -> Scratch {
+    Scratch {
+        w: 0, h: 0, row: 0, players: 0, alive: [false, false, false, false], hero: 0, last: 0, prev: 0, nodes: 0
+        cell: [], cross: [], close: [], dirs: [0, 0, 0, 0, 0, 0, 0, 0], seen: [], stamp: 0u32, list: [], undo: []
+        group: [], groups: [], members: [], flow: [], used: [], dirty: [], mark: [], tick: 0u32, from: [], way: [], stack: []
+    }
+}
+
+fn Scratch.cell_at(b: Scratch, x: u64, y: u64) -> u64 { (y + 1) * b.row + x + 1 }
+fn Scratch.cell_of(b: Scratch, s: dots.rules.Sheet, at: u64) -> u64 { b.cell_at(s.x(at), s.y(at)) }
+/// The point of the sheet under a cell.
+fn Scratch.point(b: Scratch, at: u64) -> u64 { (at / b.row - 1) * b.w + at % b.row - 1 }
+@inline fn Scratch.nb(b: Scratch, at: u64, k: u64) -> u64 { at + b.dirs[k] - b.row - 1 }
+@inline fn owns(c: u8, seat: u64) -> bool { (c & WALL).to_u64() == seat + 1 }
+
+/// Copies the position.
+fn Scratch.load(mut b: Scratch, m: dots.rules.Match, hero: u64) {
+    let p = m.position
+    let (w, h) = (p.sheet.w, p.sheet.h)
+    let row = w + 2
+    let size = row * (h + 2)
+    if b.cell.len() != size || b.row != row {
+        b.cell = Vec.filled(size, OUT)
+        b.cross = Vec.filled(size, 0u8)
+        b.close = Vec.filled(size, false)
+        b.seen = Vec.filled(size, 0u32)
+        b.group = Vec.filled(size, 0)
+        b.flow = Vec.filled(size * 4, 0i8)
+        b.used = Vec.filled(size, false)
+        b.mark = Vec.filled(size * 2, 0u32)
+        b.from = Vec.filled(size * 2, 0)
+        b.way = Vec.filled(size * 2, 0u8)
+        b.stamp = 0u32
+        b.tick = 0u32
+        b.w = w
+        b.h = h
+        b.row = row
+        let c = row + 1
+        b.dirs = [c + 1, c + row + 1, c + row, c + row - 1, c - 1, c - row - 1, c - row, c - row + 1]
+    }
+    // Stamps only grow; start over long before they could overflow.
+    if b.stamp > 2000000000u32 || b.tick > 2000000000u32 {
+        for i in 0..size { b.seen[i] = 0u32 }
+        for i in 0..size * 2 { b.mark[i] = 0u32 }
+        b.stamp = 0u32
+        b.tick = 0u32
+    }
+    b.players = m.players
+    for s in 0..dots.rules.SEATS { b.alive[s] = m.standing[s] == .Playing }
+    b.hero = hero
+    b.undo.clear()
+    for y in 0..h {
+        for x in 0..w {
+            let i = p.sheet.at(x, y)
+            let o = p.dots[i]
+            let z = p.land[i]
+            let at = b.cell_at(x, y)
+            b.cross[at] = p.crossed[i]
+            b.cell[at] = if o == 0u8 { if z == 0u8 { FREE } else { 0u8 } }
+                else if z != 0u8 && z != o { 0u8 }
+                else if p.fixed[i] || z != 0u8 { o }
+                else { o | PREY }
+        }
+    }
+    let n = m.moves.len()
+    b.last = if n > 0 { b.cell_of(p.sheet, m.moves[n - 1]) } else { 0 }
+    b.prev = if n >= m.players { b.cell_of(p.sheet, m.moves[n - m.players]) } else { 0 }
+}
+
+/// Marks free cells within `reach` of any active dot.
+fn Scratch.near(mut b: Scratch, reach: u64) {
+    for i in 0..b.close.len() { b.close[i] = false }
+    for y in 0..b.h {
+        for x in 0..b.w {
+            if b.cell[b.cell_at(x, y)] & WALL == 0u8 { continue }
+            let x0 = if x > reach { x - reach } else { 0 }
+            let y0 = if y > reach { y - reach } else { 0 }
+            for yy in y0..std.num.min(y + reach + 1, b.h) {
+                for xx in x0..std.num.min(x + reach + 1, b.w) { b.close[b.cell_at(xx, yy)] = true }
+            }
+        }
+    }
+}
+
+/// Splits all active dots into connected groups.
+fn Scratch.label(mut b: Scratch) {
+    b.groups.clear()
+    b.members.clear()
+    for i in 0..b.group.len() { b.group[i] = 0 }
+    for s in 0..b.cell.len() {
+        let own = b.cell[s] & WALL
+        if own == 0u8 || b.group[s] != 0 { continue }
+        let id = b.groups.len() + 1
+        let from = b.members.len()
+        let head = from
+        b.group[s] = id
+        b.members.push(s)
+        while head < b.members.len() {
+            let x = b.members[head]
+            head += 1
+            for k in 0..8 {
+                let y = b.nb(x, k)
+                if b.cell[y] & WALL == own && b.group[y] == 0 {
+                    b.group[y] = id
+                    b.members.push(y)
+                }
+            }
+        }
+        b.groups.push(Group { seat: own.to_u64() - 1, from, to: head, worth: UNKNOWN })
+    }
+}
+
+/// Worth for the hero of `seat` capturing a dot of `victim`.
+@inline
+fn Scratch.price(b: Scratch, seat: u64, victim: u64) -> i64 {
+    if seat == b.hero { DOT } else if victim == b.hero { 0 - DOT } else { 0 - OTHERS }
+}
+
+/// Walks from `at` without stepping on `seat`'s active dots. True if the edge cannot be reached;
+/// then `list` holds the whole region. `base` is the stamp before this round of walks: running into
+/// a cell of an earlier walk of the round means the same open region.
+fn Scratch.enclosed(mut b: Scratch, seat: u64, at: u64, base: u32) -> bool {
+    b.stamp += 1u32
+    let now = b.stamp
+    b.list.clear()
+    b.stack.clear()
+    b.seen[at] = now
+    b.stack.push(at)
+    while b.stack.len() > 0 {
+        let x = b.stack[b.stack.len() - 1]
+        b.stack.truncate(b.stack.len() - 1)
+        b.list.push(x)
+        for j in 0..4 {
+            let y = b.nb(x, j * 2)
+            let c = b.cell[y]
+            if c == OUT { return false }
+            if owns(c, seat) { continue }
+            let s = b.seen[y]
+            if s == now { continue }
+            if s > base { return false }
+            b.seen[y] = now
+            b.stack.push(y)
+        }
+        // Along a foreign territory border the walk also slips diagonally: nobody connects across it.
+        let own = b.cell[x]
+        if own & WALL == 0u8 || own & PREY != 0u8 { continue }
+        for j in 0..4 {
+            let y = b.nb(x, j * 2 + 1)
+            if b.cell[y] != own || b.seen[y] == now { continue }
+            let square = match j { 0 => x, 1 => x - 1, 2 => x - b.row - 1, _ => x - b.row }
+            if b.cross[square] != own { continue }
+            if b.seen[y] > base { return false }
+            b.seen[y] = now
+            b.stack.push(y)
+        }
+    }
+    true
+}
+
+/// Can a dot of `seat` at `at` close a loop? Cheap test: it must touch one group from two sides.
+/// Needs fresh groups.
+fn Scratch.closes(b: Scratch, seat: u64, at: u64) -> bool {
+    let start: u64 = 8
+    for j in 0..4 { if !owns(b.cell[b.nb(at, j * 2)], seat) { start = j * 2; break } }
+    if start == 8 { return false }
+    let met: [u64; 4] = [0, 0, 0, 0]
+    let n: u64 = 0
+    let inside = false
+    for i in 0..8 {
+        let k = (start + i) % 8
+        let y = b.nb(at, k)
+        if owns(b.cell[y], seat) {
+            if !inside {
+                let id = b.group[y]
+                for m in 0..n { if met[m] == id { return true } }
+                if n < 4 { met[n] = id; n += 1 }
+                inside = true
+            }
+        } else if k % 2 == 0 { inside = false }
+    }
+    false
+}
+
+/// What `seat` would capture by playing at `at`, without playing. Hero's view.
+fn Scratch.gain(mut b: Scratch, seat: u64, at: u64) -> i64 {
+    let was = b.cell[at]
+    b.cell[at] = (seat + 1).to_u8()
+    let base = b.stamp
+    let sum: i64 = 0
+    for j in 0..4 {
+        let y = b.nb(at, j * 2)
+        let c = b.cell[y]
+        if c == OUT || owns(c, seat) || b.seen[y] > base { continue }
+        if b.enclosed(seat, y, base) {
+            for x in b.list {
+                let v = b.cell[x]
+                if v & PREY != 0u8 { sum += b.price(seat, (v & WALL).to_u64() - 1) }
+            }
+        }
+    }
+    b.cell[at] = was
+    sum
+}
+
+fn Scratch.put(mut b: Scratch, at: u64, to: u8) {
+    b.undo.push(Old { at, was: b.cell[at] })
+    b.cell[at] = to
+}
+
+/// Takes everything in the region in `list` for `seat`; 0 and no change if there is nobody to take.
+fn Scratch.take(mut b: Scratch, seat: u64) -> i64 {
+    let sum: i64 = 0
+    for x in b.list {
+        let v = b.cell[x]
+        if v & PREY != 0u8 { sum += b.price(seat, (v & WALL).to_u64() - 1) }
+    }
+    if sum == 0 { return 0 }
+    let mine = (seat + 1).to_u8()
+    for i in 0..b.list.len() {
+        let x = b.list[i]
+        let v = b.cell[x]
+        if v & (PREY | FREE) != 0u8 { b.put(x, 0u8) }
+        for k in 0..8 {
+            let y = b.nb(x, k)
+            if b.cell[y] == mine | PREY { b.put(y, mine) }
+        }
+    }
+    sum
+}
+
+/// Plays a dot with all captures. Hero's view of the points made. Revert with `back`.
+fn Scratch.play(mut b: Scratch, seat: u64, at: u64) -> i64 {
+    b.put(at, (seat + 1).to_u8() | PREY)
+    let sum: i64 = 0
+    let base = b.stamp
+    for j in 0..4 {
+        let y = b.nb(at, j * 2)
+        let c = b.cell[y]
+        if c == OUT || owns(c, seat) || b.seen[y] > base { continue }
+        if b.enclosed(seat, y, base) { sum += b.take(seat) }
+    }
+    if sum != 0 { return sum }
+    // Played into somebody's empty loop?
+    for i in 1..b.players {
+        let s = (seat + i) % b.players
+        if !b.alive[s] { continue }
+        let from = b.stamp
+        if b.enclosed(s, at, from) {
+            let lost = b.take(s)
+            if lost != 0 { return lost }
+        }
+    }
+    0
+}
+
+fn Scratch.back(mut b: Scratch, mark: u64) {
+    while b.undo.len() > mark {
+        let o = b.undo[b.undo.len() - 1]
+        b.undo.truncate(b.undo.len() - 1)
+        b.cell[o.at] = o.was
+    }
+}

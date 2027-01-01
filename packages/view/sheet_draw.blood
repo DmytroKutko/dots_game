@@ -1,0 +1,422 @@
+/// Draws the sheet. `draw` may run several times for one frame, so nothing here changes state.
+namespace dots.view.sheet
+
+/// Cells per dot canvas: at most 4 strokes a dot, 256 a canvas.
+const DOTS_PER_CANVAS: u64 = 64
+
+const STROKES: u64 = 250
+
+/// Bars of a strip with slanted sides.
+const BARS: u64 = 4
+
+const STRIPS_PER_CANVAS: u64 = 40
+
+/// `live`: somebody may place a dot now. `calm`: only short fades, no waves and wobbles. `cover`: fill the
+/// box with a part of the sheet instead of showing it whole.
+@derive(Copy) pub struct Show { pub live: bool, pub calm: bool, pub radius: f32 = 8.0, pub cover: bool = false }
+
+fn rgb(r: u8, g: u8, b: u8) -> ui.Color { ui.Color.srgb(r, g, b, 1.0) }
+
+fn part(t: f32) -> f32 { dots.view.motion.clamp01(t) }
+
+fn Cam.at(c: dots.view.sheet.Cam, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(c.ox + x * c.s, c.oy + y * c.s) }
+
+fn round_line(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, width: f32, ink: ui.Color) {
+    c.line(a, b, ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND })
+}
+
+/// An antialiased disc.
+fn disc(mut c: ui.canvas.Ctx, p: ui.canvas.Pt, r: f32, ink: ui.Color) {
+    if r < 0.15 { return }
+    round_line(mut c, ui.canvas.Pt.new(p.x - 0.05, p.y), ui.canvas.Pt.new(p.x + 0.05, p.y), 2.0 * r, ink)
+}
+
+/// How a dot looks right now: position offset and size in cells, squash, 0 filled .. 1 hollow.
+@derive(Copy) struct Look { x: f32, y: f32, r: f32, sx: f32, sy: f32, hollow: f32 }
+
+/// An ink dot with its own stable, slightly irregular outline: up to three crossed capsules. When
+/// it turns hollow, a hole of paper grows inside. `detail` 0..1 is the size of the third capsule:
+/// the window host draws at most 4096 strokes a frame, so a crowded sheet leaves it out.
+fn blob(mut c: ui.canvas.Ctx, p: ui.canvas.Pt, r: f32, sx: f32, sy: f32, hollow: f32, seed: u64, turn: f32, detail: f32, ink: ui.Color, paper: ui.Color) {
+    if r < 0.3 { return }
+    let size = r * dots.view.motion.lerp(1.0, 1.08, hollow)
+    let m = size * std.f32.min(sx, sy)
+    let a0 = noise(seed * 7) * 3.1416 + turn
+    let ex = size * sx - m
+    let ey = size * sy - m
+    // A squashed dot is one smooth bar, not a bundle of crossed ones.
+    let calmness = std.f32.max(0.0, 1.0 - 4.0 * (ex + ey) / m)
+    let count: u64 = if detail > 0.0 { 3 } else { 2 }
+    for i in 0..count {
+        let a = a0 + i.to_f32() * 1.0472 + 0.5 * (noise(seed * 7 + 1 + i) - 0.5)
+        let k = if i == 2 { detail } else { 1.0 }
+        capsule(mut c, p, m * 0.9 * k, m * k * (0.04 + 0.13 * noise(seed * 7 + 4 + i)) * calmness, a, ex, ey, ink)
+    }
+    if hollow > 0.01 { capsule(mut c, p, m * 0.62 * hollow, m * 0.07 * hollow, a0, ex, ey, paper) }
+}
+
+/// A round-ended bar: radius `r`, reaching `reach` further along angle `a`, stretched by
+/// (`ex`, `ey`) when the dot is squashed.
+fn capsule(mut c: ui.canvas.Ctx, p: ui.canvas.Pt, r: f32, reach: f32, a: f32, ex: f32, ey: f32, ink: ui.Color) {
+    if r < 0.1 { return }
+    let dx = std.f32.cos(a) * reach
+    let dy = std.f32.sin(a) * reach
+    let flip: f32 = if dx * ex + dy * ey < 0.0 { -1.0 } else { 1.0 }
+    dx = dx * flip + ex
+    dy = dy * flip + ey
+    round_line(mut c, ui.canvas.Pt.new(p.x - dx, p.y - dy), ui.canvas.Pt.new(p.x + dx, p.y + dy), 2.0 * r, ink)
+}
+
+/// The transparent-background sheet drawing, `w` by `h` points. `colors[seat]` is the pen index
+/// (0 blue, 1 red, 2 green, 3 purple). `live` shows hover for the human whose turn it is.
+pub fn draw(mut v: ui.View<dots.view.Msg>, key: str, b: dots.view.sheet.Sheet, g: dots.rules.Match, colors: [u64; 4], show: dots.view.sheet.Show, w: f32, h: f32) {
+    let (live, calm) = (show.live, show.calm)
+    let c = if show.cover { cover(g, w, h) } else { b.cam(g, w, h) }
+    let size = ui.Size { w, h }
+    let paper = dots.view.kit.palette(false).paper
+    let inks: [ui.Color; 4] = [dots.view.kit.pen(colors[0]), dots.view.kit.pen(colors[1]), dots.view.kit.pen(colors[2]), dots.view.kit.pen(colors[3])]
+    let clip = ui.Rect.new(0.0, 0.0, w, h)
+    let clipped = v.style(ui.Style { radius: show.radius, clip_children: true, snap_children: true })
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: clipped }) { mut v =>
+        let strips = b.strips.len()
+        for n in 0..(strips + STRIPS_PER_CANVAS - 1) / STRIPS_PER_CANVAS {
+            v.canvas("f${n}", size) { mut x, _ =>
+                x.set_clip(clip)
+                for i in n * STRIPS_PER_CANVAS..std.num.min<u64>(strips, (n + 1) * STRIPS_PER_CANVAS) { strip(mut x, b, c, b.strips[i], inks, paper, calm) }
+            }
+        }
+        v.canvas("grid", size) { mut x, _ =>
+            x.set_clip(clip)
+            grid(mut x, b, g, c, calm, paper)
+        }
+        if b.near > 0.01 && !calm {
+            v.canvas("near", size) { mut x, _ =>
+                x.set_clip(clip)
+                crossings(mut x, b, g, c, paper)
+            }
+        }
+        let hatch = b.hatch.len()
+        for n in 0..(hatch + STROKES - 1) / STROKES {
+            v.canvas("h${n}", size) { mut x, _ =>
+                x.set_clip(clip)
+                for i in n * STROKES..std.num.min<u64>(hatch, (n + 1) * STROKES) { hatch_line(mut x, b, c, b.hatch[i], colors, inks, paper, calm) }
+            }
+        }
+        let contour = b.contour.len()
+        for n in 0..(contour + STROKES - 1) / STROKES {
+            v.canvas("c${n}", size) { mut x, _ =>
+                x.set_clip(clip)
+                for i in n * STROKES..std.num.min<u64>(contour, (n + 1) * STROKES) { contour_line(mut x, b, c, b.contour[i], inks, calm) }
+            }
+        }
+        if b.link > 0.01 {
+            v.canvas("links", size) { mut x, _ =>
+                x.set_clip(clip)
+                links(mut x, b, g, c, inks[b.link_seat], paper)
+            }
+        }
+        let cells = g.position.dots.len()
+        let detail = part((480.0 - g.moves.len().to_f32()) / 80.0)
+        for n in 0..(cells + DOTS_PER_CANVAS - 1) / DOTS_PER_CANVAS {
+            v.canvas("d${n}", size) { mut x, _ =>
+                x.set_clip(clip)
+                for i in n * DOTS_PER_CANVAS..std.num.min<u64>(cells, (n + 1) * DOTS_PER_CANVAS) { if g.position.dots[i] != 0 { dot(mut x, b, g, c, i, detail, inks, paper, calm) } }
+            }
+        }
+        v.canvas("top", size) { mut x, _ =>
+            x.set_clip(clip)
+            last_move(mut x, b, g, c, inks, calm)
+            target(mut x, b, g, c, inks[if live { g.turn } else { b.link_seat }], paper, calm)
+        }
+        for k in 0..b.lands.len() { plus(mut v, b, k, c, inks, paper, w, h, calm) }
+        if b.wiped > 0.0 {
+            v.canvas("wipe", size) { mut x, _ =>
+                x.set_clip(clip)
+                // A stroke as wide as the sheet's diagonal, so that its round front covers the corners.
+                let e = dots.view.motion.ease_in_out(b.wiped)
+                let r = std.f32.sqrt(w * w + h * h) * 0.5
+                let to = if calm { w } else { 0.0 - r + (w + r) * e }
+                round_line(mut x, ui.canvas.Pt { x: 0.0 - r, y: h * 0.5 }, ui.canvas.Pt { x: to, y: h * 0.5 }, 2.0 * r, if calm { paper.scale_alpha(e) } else { paper })
+            }
+        }
+    }
+}
+
+/// Reduced motion has no waves: everything `reset` brought in counts from the reset itself, only
+/// what the last move made has its own moment.
+fn Sheet.calm_age(b: dots.view.sheet.Sheet, born: f32) -> f32 {
+    if born >= b.placed_at { std.f32.min(b.now, b.now - b.placed_at) } else { b.now }
+}
+
+fn Sheet.calm_fade(b: dots.view.sheet.Sheet, zone: u64) -> f32 {
+    part(b.calm_age(b.lands[zone].born) / 0.25) * (1.0 - part((b.now - b.lands[zone].gone) / 0.35))
+}
+
+/// Progress of a territory's fill or hatching 0..1, falling again when a bigger one absorbs it.
+fn Sheet.presence(b: dots.view.sheet.Sheet, zone: u64, delay: f32, time: f32) -> f32 {
+    let z = b.lands[zone]
+    part((b.now - z.born - delay) / time) * (1.0 - part((b.now - z.gone) / 0.35))
+}
+
+/// Fill is drawn with wide strokes, because the browser renderer of `ui.web` has no triangles: bars that
+/// stay inside the strip, and along each slanted side a stroke that covers the steps they leave.
+fn strip(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, c: dots.view.sheet.Cam, s: dots.view.sheet.Strip, inks: [ui.Color; 4], paper: ui.Color, calm: bool) {
+    let z = b.lands[s.zone]
+    let t = if calm { b.calm_fade(s.zone) } else { b.presence(s.zone, z.dur * 0.45, 0.6) }
+    if t <= 0.0 { return }
+    // Opaque, so that overlapping strokes show no seams.
+    let ink = ui.Color.over_srgb(paper, inks[z.seat], 0.1 * dots.view.motion.ease_out(t))
+    let n = bars(s)
+    let step = 1.0 / n.to_f32()
+    for i in 0..n {
+        let (a, e) = (i.to_f32() * step, (i + 1).to_f32() * step)
+        let left = std.f32.max(dots.view.motion.lerp(s.l0, s.l1, a), dots.view.motion.lerp(s.l0, s.l1, e))
+        let right = std.f32.min(dots.view.motion.lerp(s.r0, s.r1, a), dots.view.motion.lerp(s.r0, s.r1, e))
+        let y = s.y + (a + e) * 0.5
+        if right > left { x.line(c.at(left, y), c.at(right, y), ui.canvas.StrokeStyle { width: step * c.s + 0.6, ink }) }
+    }
+    // Lines of the paper cross at right angles or at 45 degrees, so a step is never deeper than this.
+    let wide = step * 0.75
+    let off = wide * 0.5 * 0.70710678
+    for (from, to, inwards) in [(s.l0, s.l1, 1.0f32), (s.r0, s.r1, -1.0f32)] {
+        if from == to { continue }
+        let dx = inwards * off
+        let dy = if (to > from) == (inwards > 0.0) { 0.0 - off } else { off }
+        // For the left side leaning right, inwards is right and up; the others mirror it.
+        x.line(c.at(from + dx, s.y + dy), c.at(to + dx, s.y + 1.0 + dy), ui.canvas.StrokeStyle { width: wide * c.s + 0.6, ink })
+    }
+}
+
+fn bars(s: dots.view.sheet.Strip) -> u64 { if s.l0 == s.l1 && s.r0 == s.r1 { 1 } else { BARS } }
+
+/// Lines draw on one after another, trembling like a plucked string until they settle.
+fn grid(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, g: dots.rules.Match, c: dots.view.sheet.Cam, calm: bool, paper: ui.Color) {
+    let right = (g.position.sheet.w - 1).to_f32()
+    let bottom = (g.position.sheet.h - 1).to_f32()
+    let fade = if calm { part(b.now / 0.25) } else { 1.0 }
+    let ink = ui.Color.mix_srgb(paper, rgb(195u8, 214u8, 234u8), fade)
+    let width = std.f32.max(1.0, 1.5 * c.s / 40.0)
+    let gap = 0.45 / (g.position.sheet.w + g.position.sheet.h).to_f32()
+    for i in 0..g.position.sheet.w {
+        let k = i.to_f32()
+        grid_line(mut x, c, k, 0.0, k, bottom, b.now - gap * k, calm, ui.canvas.StrokeStyle { width, ink })
+    }
+    for i in 0..g.position.sheet.h {
+        let k = i.to_f32()
+        grid_line(mut x, c, 0.0, k, right, k, b.now - 0.06 - gap * k * 1.5, calm, ui.canvas.StrokeStyle { width, ink })
+    }
+    let margin = ui.canvas.StrokeStyle { width: std.f32.max(1.5, 2.5 * c.s / 40.0), ink: ui.Color.mix_srgb(paper, rgb(233u8, 138u8, 138u8), fade) }
+    if g.position.sheet.w > 3 { grid_line(mut x, c, 3.0, 0.0, 3.0, bottom, b.now - 0.42, calm, margin) }
+}
+
+fn grid_line(mut x: ui.canvas.Ctx, c: dots.view.sheet.Cam, x0: f32, y0: f32, x1: f32, y1: f32, age: f32, calm: bool, st: ui.canvas.StrokeStyle) {
+    let p = c.at(x0, y0)
+    let q = c.at(x1, y1)
+    if calm || age > 1.6 { x.line(p, q, st); return }
+    if age <= 0.0 { return }
+    let sway = 0.45 * c.s * std.f32.sin(age * 15.0) * std.f32.exp(-4.5 * age) * part((1.6 - age) / 0.3)
+    let m = ui.canvas.Pt.mid(p, q)
+    let bent = if x0 == x1 { ui.canvas.Pt.new(m.x + sway, m.y) } else { ui.canvas.Pt.new(m.x, m.y + sway) }
+    x.quad_bezier(p, bent, q, ui.canvas.StrokeStyle.sliced(st, 0.0, dots.view.motion.ease_in_out(age / 0.5)))
+}
+
+/// Free crossings around the cursor swell a little and lean toward it.
+fn crossings(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, g: dots.rules.Match, c: dots.view.sheet.Cam, paper: ui.Color) {
+    let reach: f32 = 2.7
+    for dy in 0..7u64 {
+        for dx in 0..7u64 {
+            let ix = std.f32.floor(b.sx + 0.5) + dx.to_f32() - 3.0
+            let iy = std.f32.floor(b.sy + 0.5) + dy.to_f32() - 3.0
+            if ix < 0.0 || iy < 0.0 || ix >= g.position.sheet.w.to_f32() || iy >= g.position.sheet.h.to_f32() { continue }
+            let at = iy.to_u64() * g.position.sheet.w + ix.to_u64()
+            if g.position.dots[at] != 0 || g.position.land[at] != 0 { continue }
+            let ox = b.sx - ix
+            let oy = b.sy - iy
+            let d = std.f32.sqrt(ox * ox + oy * oy)
+            if d >= reach { continue }
+            let t = dots.view.motion.ease_in_out(1.0 - d / reach) * b.near
+            disc(mut x, c.at(ix + ox * 0.05 * t, iy + oy * 0.05 * t), c.s * 0.12 * t, ui.Color.over_srgb(paper, rgb(120u8, 160u8, 205u8), 0.4 + 0.6 * t))
+        }
+    }
+}
+
+fn hatch_line(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, c: dots.view.sheet.Cam, s: dots.view.sheet.Seg, colors: [u64; 4], inks: [ui.Color; 4], paper: ui.Color, calm: bool) {
+    let z = b.lands[s.zone]
+    if colors[z.seat] != s.pen { return }
+    let fade = if calm { b.calm_fade(s.zone) } else { 1.0 - part((b.now - z.gone) / 0.35) }
+    let grown = if calm { 1.0 } else { dots.view.motion.ease_out((b.now - z.born - z.dur * 0.4 - 0.5 * s.a) / 0.35) }
+    if fade <= 0.0 || grown <= 0.0 { return }
+    let ink = ui.Color.over_srgb(paper, inks[z.seat], 0.6 * fade)
+    x.line(c.at(s.x0, s.y0), c.at(s.x1, s.y1), ui.canvas.StrokeStyle { width: 2.0 * c.s / 40.0, ink, s1: grown, caps: ui.CAP_ROUND })
+}
+
+fn contour_line(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, c: dots.view.sheet.Cam, s: dots.view.sheet.Seg, inks: [ui.Color; 4], calm: bool) {
+    let z = b.lands[s.zone]
+    let fade = 1.0 - part((b.now - z.gone) / 0.3)
+    let done = if calm { z.len } else { z.len * dots.view.motion.ease_in_out((b.now - z.born) / z.dur) }
+    if fade <= 0.0 || done <= s.a { return }
+    let p = c.at(s.x0, s.y0)
+    let t = part((done - s.a) / (s.b - s.a))
+    let q = c.at(dots.view.motion.lerp(s.x0, s.x1, t), dots.view.motion.lerp(s.y0, s.y1, t))
+    let ink = if calm { inks[z.seat].scale_alpha(b.calm_fade(s.zone)) } else { inks[z.seat].scale_alpha(fade) }
+    round_line(mut x, p, q, 5.0 * c.s / 40.0, ink)
+    // The pen tip leaves a fatter spot while it moves.
+    if t < 1.0 { disc(mut x, q, 4.0 * c.s / 40.0, ink) }
+}
+
+fn dot(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, g: dots.rules.Match, c: dots.view.sheet.Cam, i: u64, detail: f32, inks: [ui.Color; 4], paper: ui.Color, calm: bool) {
+    let seat = g.position.dots[i].to_u64() - 1
+    let age = if i >= b.birth.len() { 100.0 } else if calm { b.calm_age(b.birth[i]) } else { b.now - b.birth[i] }
+    if age < 0.0 { return }
+    let l = Look { x: (i % g.position.sheet.w).to_f32(), y: (i / g.position.sheet.w).to_f32(), r: 0.25, sx: 1.0, sy: 1.0, hollow: 0.0 }
+    // Quick reject for a zoomed-in sheet; effects stay well within two cells.
+    let p = c.at(l.x, l.y)
+    let out = 2.0 * c.s
+    if p.x < 0.0 - out || p.y < 0.0 - out || p.x > x.bounds.w + out || p.y > x.bounds.h + out { return }
+
+    if calm { l.r *= dots.view.motion.ease_out(age / 0.18) } else if age < 1.2 { fall(mut l, age) }
+    if g.position.land[i] != 0 && g.position.land[i] != g.position.dots[i] {
+        let t = (b.now - (if i < b.pop.len() { b.pop[i] } else { LONG_AGO })) / 0.32
+        l.hollow = dots.view.motion.ease_out(t)
+        if t > 0.0 && t < 1.0 && !calm { l.r *= 1.0 + 0.4 * std.f32.sin(t * 3.1416) }
+        if calm { l.hollow = 1.0 }
+    }
+    if b.deny_at == .Some(i) && !calm { l.x += shake(b.now - b.deny_t) }
+    // Idle life: ink never quite rests.
+    let turn = if calm { 0.0 } else { 0.12 * std.f32.sin(b.now * 0.7 + i.to_f32() * 1.7) }
+    blob(mut x, c.at(l.x, l.y), l.r * c.s, l.sx, l.sy, l.hollow, i, turn, detail, inks[seat], paper)
+}
+
+/// Falls from above, squashes on the paper, wobbles out.
+fn fall(mut l: dots.view.sheet.Look, age: f32) {
+    let t = age / 0.13
+    if t < 1.0 {
+        l.y -= 0.9 * (1.0 - t * t)
+        l.r *= 0.55 + 0.45 * t
+        l.sx = 0.86
+        l.sy = 1.16
+        return
+    }
+    let u = age - 0.13
+    let k = 0.34 * std.f32.exp(-7.5 * u) * std.f32.cos(u * 21.0)
+    l.sx = 1.0 + k
+    l.sy = 1.0 - k * 0.8
+}
+
+fn shake(t: f32) -> f32 { if t < 0.0 || t > 0.6 { 0.0 } else { 0.16 * std.f32.sin(t * 42.0) * std.f32.exp(-7.0 * t) } }
+
+/// Faint strokes from the ghost dot to own neighbours it would connect with.
+fn links(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, g: dots.rules.Match, c: dots.view.sheet.Cam, ink: ui.Color, paper: ui.Color) {
+    let .Some(at) = b.link_at else { return }
+    let w = g.position.sheet.w
+    let (hx, hy) = ((at % w).to_f32(), (at / w).to_f32())
+    let t = b.link
+    if t < 0.02 { return }
+    let soft = ui.Color.over_srgb(paper, ink, 0.45 * t)
+    for d in 0..8u64 {
+        let .Some(to) = g.position.link(b.link_seat, at, d) else { continue }
+        let (fx, fy) = ((to % w).to_f32(), (to / w).to_f32())
+        round_line(mut x, c.at(fx, fy), c.at(dots.view.motion.lerp(fx, hx, t), dots.view.motion.lerp(fy, hy, t)), 4.0 * c.s / 40.0, soft)
+    }
+}
+
+fn target(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, g: dots.rules.Match, c: dots.view.sheet.Cam, ink: ui.Color, paper: ui.Color, calm: bool) {
+    let u = c.s / 40.0
+    let dark = rgb(23u8, 24u8, 28u8)
+    let a = b.ha
+    let p = c.at(b.hx, b.hy)
+    if a > 0.02 {
+        let r = 18.0 * u * a * (if calm { 1.0 } else { 1.0 + 0.025 * std.f32.sin(b.now * 4.0) })
+        disc(mut x, p, r + 1.5 * u * a, dark)
+        disc(mut x, p, r - 1.5 * u * a, rgb(255u8, 216u8, 77u8))
+        blob(mut x, p, 9.5 * u * a, 1.0, 1.0, 0.0, 7, 0.4 * b.now, 1.0, ink, paper)
+    }
+    if b.na > 0.02 { cross(mut x, p, 5.0 * u * b.na, 2.5 * u, rgb(120u8, 126u8, 140u8)) }
+    if b.deny_at is .Some(i) {
+        let t = b.now - b.deny_t
+        if t < 0.6 && i < g.position.dots.len() {
+            let grow = dots.view.motion.ease_back(t / 0.18) * (1.0 - part((t - 0.42) / 0.18))
+            let dx = if calm { 0.0 } else { shake(t) }
+            let q = c.at((i % g.position.sheet.w).to_f32() + dx, (i / g.position.sheet.w).to_f32())
+            // On top of a dot the cross needs a light edge.
+            cross(mut x, q, 7.0 * u * grow, 7.0 * u * grow, paper)
+            cross(mut x, q, 7.0 * u * grow, 3.5 * u * grow, dark)
+        }
+    }
+}
+
+fn cross(mut x: ui.canvas.Ctx, p: ui.canvas.Pt, r: f32, width: f32, ink: ui.Color) {
+    if r < 0.2 { return }
+    round_line(mut x, ui.canvas.Pt.new(p.x - r, p.y - r), ui.canvas.Pt.new(p.x + r, p.y + r), width, ink)
+    round_line(mut x, ui.canvas.Pt.new(p.x + r, p.y - r), ui.canvas.Pt.new(p.x - r, p.y + r), width, ink)
+}
+
+/// Gliding ring around the last dot, plus the ink ring and specks the newest dot throws up.
+fn last_move(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, g: dots.rules.Match, c: dots.view.sheet.Cam, inks: [ui.Color; 4], calm: bool) {
+    if g.moves.len() == 0 { return }
+    let at = g.moves[g.moves.len() - 1]
+    if at >= g.position.dots.len() || g.position.dots[at] == 0 { return }
+    let ink = inks[g.position.dots[at].to_u64() - 1]
+    let u = c.s / 40.0
+    // The splashes of the dots before it still finish.
+    if !calm { for k in 0..std.num.min<u64>(g.moves.len(), 4) { splash(mut x, b, g, c, g.moves[g.moves.len() - 1 - k], inks) } }
+    let age = if at < b.birth.len() { b.now - b.birth[at] } else { 100.0 }
+    if age < 0.0 { return }
+    let hx = (at % g.position.sheet.w).to_f32()
+    let hy = (at / g.position.sheet.w).to_f32()
+    let r = if calm { 17.0 * u } else { u * (17.0 + 0.4 * std.f32.sin(b.now * 2.2)) * dots.view.motion.ease_back(age / 0.35 + 0.35) }
+    let rp = if calm { c.at(hx, hy) } else { c.at(b.rx, b.ry) }
+    x.arc(rp, r, 0.0, 6.28319, ui.canvas.StrokeStyle { width: 2.5 * u, ink })
+}
+
+/// The ink ring and specks around a dot that has just landed.
+fn splash(mut x: ui.canvas.Ctx, b: dots.view.sheet.Sheet, g: dots.rules.Match, c: dots.view.sheet.Cam, at: u64, inks: [ui.Color; 4]) {
+    if at >= b.birth.len() || g.position.dots[at] == 0 { return }
+    let t = (b.now - b.birth[at] - 0.12) / 0.55
+    if t <= 0.0 || t >= 1.0 { return }
+    let ink = inks[g.position.dots[at].to_u64() - 1]
+    let u = c.s / 40.0
+    let p = c.at((at % g.position.sheet.w).to_f32(), (at / g.position.sheet.w).to_f32())
+    let e = dots.view.motion.ease_out(t)
+    x.arc(p, u * (11.0 + 24.0 * e), 0.0, 6.28319, ui.canvas.StrokeStyle { width: 3.5 * u * (1.0 - t), ink: ink.scale_alpha(0.7 * (1.0 - t)) })
+    for i in 0..7u64 {
+        let n = noise(at * 31 + i)
+        let a = (i.to_f32() + 0.8 * n) * 0.8976
+        let far = u * (12.0 + (12.0 + 16.0 * noise(at * 17 + i)) * e)
+        disc(mut x, ui.canvas.Pt.new(p.x + std.f32.cos(a) * far, p.y + std.f32.sin(a) * far), u * (1.2 + 1.6 * n) * (1.0 - t * t), ink)
+    }
+}
+
+/// "+N" on an ink spot, rising from the captured dots.
+fn plus(mut v: ui.View<dots.view.Msg>, b: dots.view.sheet.Sheet, k: u64, c: dots.view.sheet.Cam, inks: [ui.Color; 4], paper: ui.Color, w: f32, h: f32, calm: bool) {
+    let z = b.lands[k]
+    let age = b.now - z.born - (if calm { 0.0 } else { 0.5 })
+    if z.points == 0 || age <= 0.0 || age >= 1.5 { return }
+    let u = std.f32.clamp(c.s / 40.0, 0.8, 2.0)
+    let grow = if calm { 1.0 } else { dots.view.motion.ease_back(age / 0.3) }
+    let fade = part((1.5 - age) / 0.4) * part(age / 0.1)
+    let rise = if calm { 0.0 } else { dots.view.motion.ease_out(age / 1.5) * 62.0 * u }
+    let p = c.at(z.x, z.y)
+    if p.x < 0.0 || p.y < 0.0 || p.x > w || p.y > h { return }
+    // Never cut off by the edge of the sheet.
+    let half = 24.0 * u
+    if w < half * 2.0 || h < half * 2.0 { return }
+    let at = ui.canvas.Pt.new(std.f32.clamp(p.x, half, w - half), std.f32.clamp(p.y - rise, half, h - half))
+    let ink = inks[z.seat].scale_alpha(fade)
+    let font = dots.view.kit.font(17.0 * u * std.f32.max(0.3, grow), dots.view.kit.BOLD)
+    let text = "+${z.points}"
+    let tw = v.measure_text(text, font)
+    let style = v.style(ui.Style { font, color: .Some(paper.scale_alpha(fade)), transition: .Snap })
+    v.canvas("p${k}", ui.Size { w, h }) { mut x, _ =>
+        let span = std.f32.max(0.05, tw * 0.5 - 6.0 * u)
+        let l = ui.canvas.Pt.new(at.x - span, at.y)
+        let r = ui.canvas.Pt.new(at.x + span, at.y)
+        round_line(mut x, l, r, 34.0 * u * grow, paper.scale_alpha(fade))
+        round_line(mut x, l, r, 28.0 * u * grow, ink)
+    }
+    let line = font.size_pt * 1.3
+    let pad = ui.Insets { left: std.f32.max(0.0, at.x - tw * 0.5), top: std.f32.max(0.0, at.y - line * 0.5), right: 0.0, bottom: 0.0 }
+    v.stack("t${k}", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, pad }) { mut v =>
+        v.text_box("n", text, .Hug, .Fixed { pt: line }, style)
+    }
+}

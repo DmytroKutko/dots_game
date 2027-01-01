@@ -1,0 +1,47 @@
+/// Decides whether a command counts. It remembers nothing: every question brings the whole match, the
+/// judge plays it again and looks at the new command. Any text gets an answer, never a crash.
+namespace dots.judge
+
+pub fn judge(question: str) -> str { std.json.encode(decide(question)) }
+
+fn broken(reason: str) -> VerdictDto { VerdictDto { status: "broken", reason: reason.clone() } }
+
+fn decide(question: str) -> VerdictDto {
+    let case = try { std.json.decode<CaseDto>(question)? } catch { std.json.Bad { .. } => return broken("unreadable") }
+    let .Some(sheet) = sheet_of(case.sheet) else { return broken("unknown_sheet") }
+    if case.players < 2 || case.players > dots.rules.SEATS { return broken("wrong_players") }
+    // Every point once, every player may leave once, and an offer with its answers needs three turns.
+    if case.commands.len() > 3 * sheet.points() { return broken("too_many_commands") }
+    let s = Session.new(sheet, case.players)
+    for i in 0..case.commands.len() {
+        if s.play(case.commands[i]) is .Some(reason) {
+            let out = broken(reason)
+            out.broken_at = i
+            return out
+        }
+    }
+    let .Some(next) = case.next else { return report(s, "accepted", "") }
+    match s.play(next) {
+        .None => report(s, "accepted", "")
+        .Some("unknown_command") => broken("unknown_command")
+        .Some(reason) => report(s, "refused", reason)
+    }
+}
+
+fn report(s: Session, status: str, reason: str) -> VerdictDto {
+    let offer: Option<OfferDto> = .None
+    if s.offer is .Some(o) {
+        offer = .Some(OfferDto { seat: o.seat, until: o.until, accepted: [i for i in 0..s.m.players if o.accepted[i]] })
+    }
+    VerdictDto {
+        status: status.clone()
+        reason: reason.clone()
+        turn: s.m.turn
+        turn_ends: if s.m.ending.is_none() { s.turn_ends() } else { 0 }
+        scores: [s.m.scores[i] for i in 0..s.m.players]
+        standing: [standing_word(s.m.standing[i]) for i in 0..s.m.players]
+        offer
+        ending: ending_word(s.m.ending)
+        winners: s.m.winners()
+    }
+}

@@ -1,0 +1,92 @@
+namespace dots.view
+
+fn screen() -> dots.view.Screen { Screen.new(dots.match.State.new(dots.rules.Sheet.medium(), ["Оля", "Ігор"], 1)) }
+
+const W: f32 = 1240.0
+const H: f32 = 630.0
+
+/// Presses and releases the mouse over a point of the sheet.
+fn click(mut s: dots.view.Screen, x: u64, y: u64) {
+    let c = s.sheet.cam(s.play.game, W, H)
+    let (px, py) = (c.ox + x.to_f32() * c.s, c.oy + y.to_f32() * c.s)
+    s.hear(.SheetDown { x: px, y: py, w: W, h: H })
+    s.hear(.SheetUp { x: px, y: py, w: W, h: H })
+}
+
+fn wait(mut s: dots.view.Screen, seconds: f32) { for _ in 0..(seconds * 60.0).to_u64() { s.frame(1.0 / 60.0) } }
+
+test "a click places a dot and passes the turn" {
+    let s = screen()
+    click(mut s, 5, 6)
+    assert s.play.game.moves == [6 * 24 + 5]
+    assert s.play.game.turn == 1
+}
+
+test "of two clicks in one frame only the first places a dot" {
+    let s = screen()
+    click(mut s, 5, 6)
+    click(mut s, 7, 6)
+    assert s.play.game.moves.len() == 1
+    s.frame(0.016)
+    click(mut s, 7, 6)
+    assert s.play.game.moves.len() == 2
+}
+
+test "after the end dots are refused" {
+    let s = screen()
+    click(mut s, 5, 6)
+    s.tell(.Finished)
+    s.frame(0.016)
+    click(mut s, 7, 6)
+    assert s.is_over() && s.play.game.moves.len() == 1
+}
+
+test "another match starts on a clean sheet" {
+    let s = screen()
+    click(mut s, 5, 6)
+    s.open(dots.match.State.new(dots.rules.Sheet.small(), ["Оля", "Ігор"], 2))
+    s.frame(0.016)
+    assert s.play.game.moves.len() == 0 && s.play.game.position.sheet == dots.rules.Sheet.small()
+}
+
+test "nobody places a dot for a bot" {
+    let seats: [dots.match.Seat; 4] = [.Human, .Bot(.Easy), .Human, .Human]
+    let s = Screen.new(dots.match.State.seated(dots.match.Table { sheet: dots.rules.Sheet.medium(), names: ["Оля", "Бот"], seats }, 1))
+    if s.play.game.turn == 1 { for _ in 0..600 { if s.play.game.turn == 1 { s.frame(0.05) } } }
+    let before = s.play.game.moves.len()
+    click(mut s, 5, 6)
+    s.placed = false
+    click(mut s, 8, 6)
+    assert s.play.game.moves.len() == before + 1
+}
+
+test "shown scores roll to the real ones" {
+    let s = screen()
+    for p in [(5u64, 4u64), (5u64, 5u64), (6u64, 5u64), (20u64, 1u64), (5u64, 6u64), (20u64, 3u64), (4u64, 5u64)] {
+        click(mut s, p.0, p.1)
+        s.frame(0.016)
+    }
+    assert s.play.game.scores[0] == 1
+    assert s.shown[0] > 0.0 && s.shown[0] < 1.0
+    wait(mut s, 1.0)
+    assert s.shown[0] == 1.0
+}
+
+test "a resize in the middle of an animation keeps the match" {
+    let s = screen()
+    click(mut s, 5, 6)
+    s.frame(0.05)
+    s.w = 390.0
+    s.h = 700.0
+    wait(mut s, 1.0)
+    assert s.play.game.moves.len() == 1
+    s.hear(.SheetMove { x: 100.0, y: 100.0, w: 350.0, h: 500.0 })
+    assert s.sheet.cam(s.play.game, 350.0, 500.0).s > 0.0
+}
+
+test "Ukrainian text is measured by its letters" {
+    let f = dots.view.kit.font(1000.0, dots.view.kit.SEMI)
+    assert dots.view.kit.measure("Ні", f) == 764.0 + 288.0
+    assert dots.view.kit.fit("Ні", f, 2000.0) == "Ні"
+    assert dots.view.kit.fit("Ніщота", f, 2100.0) == "Ні…"
+}
