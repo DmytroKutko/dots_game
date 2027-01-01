@@ -94,6 +94,7 @@ fn pl(w: Word) -> str {
         .Rematch => "Rewanż"
         .LookAtSheet => "Zobacz kartkę"
         .YouGaveUp => "Partia poddana"
+        .YourTimeUp => "Skończył ci się czas"
         .Agreed => "Zakończona za zgodą graczy"
         .OthersLeft => "Pozostali odpadli"
         .OpponentLeft => "Rywal odpadł"

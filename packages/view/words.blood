@@ -44,16 +44,17 @@ fn reason(play: dots.match.State, l: dots.l10n.Lang) -> str {
     let m = play.game
     match m.ending {
         .None => l.say(.MatchGoesOn)
-        .Some(.Agreed) => if gave_up(play) { l.say(.YouGaveUp) } else { l.say(.Agreed) }
+        .Some(_) if left_as(play, .OutOfTime) => l.say(.YourTimeUp)
+        .Some(.Agreed) => if left_as(play, .Surrendered) { l.say(.YouGaveUp) } else { l.say(.Agreed) }
         .Some(.SheetFull) => l.say(.SheetFull)
         .Some(.LastStanding) => if m.players > 2 { l.say(.OthersLeft) } else { l.say(.OpponentLeft) }
     }
 }
 
-/// Whether the only person at this device has surrendered; the others may have agreed to finish later.
-fn gave_up(play: dots.match.State) -> bool {
+/// Whether the only person at this device has left the match this way; the others may have agreed to finish later.
+fn left_as(play: dots.match.State, how: dots.rules.Standing) -> bool {
     if play.people() != 1 { return false }
-    for i in 0..play.game.players { if play.seats[i] == .Human && play.game.standing[i] == .Surrendered { return true } }
+    for i in 0..play.game.players { if play.seats[i] == .Human && play.game.standing[i] == how { return true } }
     false
 }
 

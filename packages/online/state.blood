@@ -235,7 +235,8 @@ fn State.wait(mut s: dots.online.State, seconds: f32) {
             s.live = .Some(move m)
         }
     }
-    if silent && !s.is_busy() { s.play("timeout", .None, .Say) }
+    // The server writes it down under the seat that says so, and it changes the match like any other step.
+    if silent && !s.is_busy() && s.live is .Some(m) { s.play("timeout", .None, .Play(Step { seat: m.seat, what: .Timeout })) }
     if s.flying is .Some(_) {
         if s.flown < PATIENCE { return }
         // An answer that comes now would have an old number and be ignored.

@@ -94,6 +94,7 @@ namespace dots.l10n
     Rematch
     LookAtSheet
     YouGaveUp
+    YourTimeUp
     Agreed
     OthersLeft
     OpponentLeft

@@ -94,6 +94,7 @@ fn uk(w: Word) -> str {
         .Rematch => "Реванш"
         .LookAtSheet => "Оглянути листок"
         .YouGaveUp => "Партію здано"
+        .YourTimeUp => "Твій час вийшов"
         .Agreed => "Завершено за згодою гравців"
         .OthersLeft => "Решта гравців вибула"
         .OpponentLeft => "Суперник вибув"
