@@ -5,6 +5,8 @@ name: Publish
 on:
   push:
     branches: [main]
+    # Words alone are not a release. A release always changes VERSION as well.
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 permissions:
