@@ -2,30 +2,23 @@ namespace dots.settings
 
 pub const NAME_MAX: u64 = 20
 
-pub struct State {
-    pub settings: dots.settings.Settings = Settings {}
-    /// The last save did not work; the choice still holds until the game closes.
-    pub unsaved: bool = false
-}
+pub struct State { pub settings: dots.settings.Settings = Settings {} }
 
 pub enum Event {
-    Opened
+    /// What the device has kept from the last time.
     Loaded(dots.settings.Settings)
     ThemePicked(dots.settings.Theme)
     EffectsPicked(dots.settings.Effects)
-    Renamed(str)
-    Saved
-    SaveFailed
+    /// The server has given this device an account or a name.
+    Signed { session: str, name: str }
+    Won
 }
 
-@derive(Eq, Show) pub enum Effect { Load, Save(dots.settings.Settings) }
+@derive(Eq, Show) pub enum Effect { Save(dots.settings.Settings) }
 
 pub fn reduce(mut s: dots.settings.State, move event: dots.settings.Event) -> Vec<dots.settings.Effect> {
     match move event {
-        .Opened => { return [.Load] }
         .Loaded(settings) => { s.settings = move settings; return [] }
-        .Saved => { s.unsaved = false; return [] }
-        .SaveFailed => { s.unsaved = true; return [] }
         .ThemePicked(theme) => {
             if s.settings.theme == theme { return [] }
             s.settings.theme = theme
@@ -34,22 +27,14 @@ pub fn reduce(mut s: dots.settings.State, move event: dots.settings.Event) -> Ve
             if s.settings.effects == effects { return [] }
             s.settings.effects = effects
         }
-        .Renamed(name) => {
-            let clean = tidy(name)
-            if s.settings.name == clean { return [] }
-            s.settings.name = move clean
+        .Signed { session, name } => {
+            if s.settings.name == name && s.settings.session == session { return [] }
+            s.settings.name = move name
+            s.settings.session = move session
         }
+        .Won => { s.settings.wins += 1 }
     }
     [.Save(s.settings.clone())]
-}
-
-/// Runs one effect through the port and says what came of it.
-pub fn perform(move effect: dots.settings.Effect) -> dots.settings.Event needs { dots.settings.SettingsRepository } {
-    match move effect {
-        // Settings that cannot be read must not keep anybody from playing.
-        .Load => .Loaded(SettingsRepository.load() ?? Settings {})
-        .Save(settings) => try { SettingsRepository.save(settings)?; Event.Saved } catch { SettingsError.Unavailable | SettingsError.Damaged => Event.SaveFailed }
-    }
 }
 
 /// One line without control or invisible characters, outer spaces or double spaces, at most `NAME_MAX`
@@ -72,6 +57,14 @@ pub fn tidy(name: str) -> str {
         space = false
     }
     out
+}
+
+/// A name while it is being typed: a space at the end stays, because a word may follow it.
+pub fn typing(name: str) -> str {
+    let out = tidy(name)
+    let n: u64 = 0
+    for _ in out.chars() { n += 1 }
+    if n == 0 || n >= NAME_MAX || !name.ends_with(" ") { out } else { "$out " }
 }
 
 /// Joiners, direction marks, soft hyphen, blank letters and the like.

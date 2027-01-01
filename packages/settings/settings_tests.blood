@@ -1,11 +1,5 @@
 namespace dots.settings
 
-/// Keeps nothing and always refuses.
-layer SettingsRepository.Broken: SettingsRepository {
-    fn load() -> dots.settings.Settings fails { dots.settings.SettingsError } { fail .Damaged }
-    fn save(settings: dots.settings.Settings) fails { dots.settings.SettingsError } { let _ = settings; fail .Unavailable }
-}
-
 test "picking a theme saves the new settings" {
     let s = State {}
     assert reduce(mut s, .ThemePicked(.Dark)) == [Effect.Save(Settings { theme: .Dark })]
@@ -36,20 +30,9 @@ test "tidying twice changes nothing" {
     for name in ["  Оля\n\t ", "a  b   c", "абвгґдеєжзиіїйклмно пр", "Їжак 🙂"] { assert tidy(tidy(name)) == tidy(name) }
 }
 
-test "unreadable settings fall back to the defaults" {
-    provide { SettingsRepository.Broken } {
-        let s = State { settings: Settings { theme: .Dark } }
-        let _ = reduce(mut s, perform(.Load))
-        assert s.settings == Settings {}
-    }
-}
-
-test "a failed save keeps the choice and is remembered" {
-    provide { SettingsRepository.Broken } {
-        let store: dots.store.Store<State, Effect> = dots.store.Store.new(State {})
-        store.send(Event.Renamed("Оля"), reduce)
-        for effect in move store.take() { store.send(perform(move effect), reduce) }
-        assert store.state.settings.name == "Оля"
-        assert store.state.unsaved
-    }
+test "an account from the server is kept once" {
+    let s = State {}
+    assert reduce(mut s, .Signed { session: "r", name: "Оля" }).len() == 1
+    assert s.settings.name == "Оля" && s.settings.session == "r"
+    assert reduce(mut s, .Signed { session: "r", name: "Оля" }).len() == 0
 }

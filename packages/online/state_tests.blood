@@ -1,0 +1,161 @@
+namespace dots.online
+
+/// A server of one player's words: every request is answered by hand.
+struct Talk { s: State, asked: Vec<Request>, kept: Vec<str> }
+
+fn begun(session: str, name: str) -> Talk {
+    let t = Talk { s: State {}, asked: [], kept: [] }
+    t.tell(.Opened { session: session.clone(), name: name.clone(), seed: 5 })
+    t
+}
+
+fn Talk.tell(mut t: Talk, move event: Event) {
+    for effect in reduce(mut t.s, move event) {
+        match effect {
+            .Ask(r) => t.asked.push(Request { id: r.id, path: r.path.clone(), token: r.token.clone(), body: r.body.clone() })
+            .Keep { session, name } => t.kept.push("$session/$name")
+        }
+    }
+}
+
+fn Talk.last(t: Talk) -> Request { let r = t.asked[t.asked.len() - 1]; Request { id: r.id, path: r.path.clone(), token: r.token.clone(), body: r.body.clone() } }
+
+fn Talk.answer(mut t: Talk, status: u64, body: str) { let id = t.last().id; t.tell(.Answered { id, status, body: body.clone() }) }
+
+fn Talk.pass(mut t: Talk, seconds: f32) { for _ in 0..(seconds * 20.0).to_u64() { t.tell(.Waited(0.05)) } }
+
+const SESSION: str = r#"{"access_token":"A","refresh_token":"R","user":{"id":"x"}}"#
+const NOWHERE: str = r#"{"room":null,"match":null,"search":null,"invites":[],"recent":[]}"#
+const MATCH: str = r#"{"match":"m1","sheet":"small","players":2,"version":1,"seat":1,"now":1000,"names":["Оля","Ігор"],"commands":[{"seat":0,"kind":"place","at":5,"t":900}],"state":{"turn":1,"turn_ends":60900,"scores":[0,0],"standing":["playing","playing"],"offer":null,"ending":"","winners":[]}}"#
+
+fn playing() -> Talk {
+    let t = begun("old", "Ігор")
+    t.answer(200, SESSION)
+    t.answer(200, r#"{"room":null,"match":"m1","search":null,"invites":[],"recent":[]}"#)
+    t.answer(200, MATCH)
+    t
+}
+
+test "the first visit opens an account and asks for a name" {
+    let t = begun("", "")
+    assert t.last().path == "/auth/v1/signup" && t.last().token == ""
+    t.answer(200, SESSION)
+    assert t.s.account == .Nameless && t.kept == ["R/"]
+    t.tell(.Named("Ігор"))
+    assert t.last().path == "/functions/v1/profile" && t.last().token == "A"
+    t.answer(409, r#"{"error":"name_taken"}"#)
+    assert t.s.trouble == .Some(.NameTaken) && t.s.account == .Nameless
+    t.tell(.Named("Ігор 2"))
+    t.answer(200, r#"{"name":"Ігор 2"}"#)
+    assert t.s.account == .Ready && t.s.name == "Ігор 2" && t.kept == ["R/", "R/Ігор 2"]
+}
+
+test "the next visit uses the same account" {
+    let t = begun("old", "Ігор")
+    assert t.last().path.contains("refresh_token") && t.last().body.contains("old")
+    t.answer(200, SESSION)
+    assert t.s.account == .Ready && t.s.name == "Ігор"
+}
+
+test "a forgotten account is replaced and its name is not taken for granted" {
+    let t = begun("old", "Ігор")
+    t.answer(400, r#"{"error_code":"refresh_token_not_found"}"#)
+    assert t.last().path == "/auth/v1/signup" && t.s.name == ""
+}
+
+test "an expired token is renewed and the request is sent again" {
+    let t = playing()
+    t.tell(.Placed(7))
+    let body = t.last().body
+    t.answer(401, "")
+    assert t.last().path.contains("refresh_token")
+    t.answer(200, SESSION)
+    assert t.last().body == body
+}
+
+test "a match found while waiting opens by itself" {
+    let t = playing()
+    let .Some(m) = t.s.live else { assert false; return }
+    assert m.id == "m1" && m.seat == 1 && m.steps.len() == 1 && m.names.len() == 2
+    assert m.left > 59.0 && m.left < 60.0
+}
+
+test "a dot waits for the server and counts once" {
+    let t = playing()
+    t.tell(.Placed(7))
+    t.tell(.Placed(8))
+    assert t.s.pending.is_some()
+    assert t.last().body.contains("\"at\":7") && t.last().body.contains("\"version\":1")
+    t.answer(200, r#"{"status":"accepted","version":2,"now":2000,"state":{"turn":0,"turn_ends":62000,"scores":[0,0],"standing":["playing","playing"],"offer":null,"ending":"","winners":[]}}"#)
+    let .Some(m) = t.s.live else { assert false; return }
+    assert t.s.pending.is_none() && m.version == 2 && m.turn == 0 && m.steps.len() == 2
+}
+
+test "a stale command brings the whole match" {
+    let t = playing()
+    t.tell(.Placed(7))
+    let whole = MATCH.replace("{\"match\"", "{\"status\":\"stale\",\"match\"")
+    t.answer(200, whole)
+    let .Some(m) = t.s.live else { assert false; return }
+    assert t.s.pending.is_none() && m.steps.len() == 1
+}
+
+test "the same dot is sent again when the connection was lost" {
+    let t = playing()
+    t.tell(.Placed(7))
+    let body = t.last().body
+    let before = t.asked.len()
+    t.answer(0, "")
+    assert t.s.lost && t.asked.len() == before
+    t.pass(2.5)
+    assert t.asked.len() == before + 1 && t.last().body == body
+}
+
+test "an answer that never comes is given up" {
+    let t = playing()
+    t.pass(1.5)
+    let id = t.last().id
+    t.pass(20.0)
+    assert t.s.lost && t.last().id > id
+    // The late answer has an old number.
+    t.tell(.Answered { id, status: 200, body: NOWHERE })
+    assert t.s.live.is_some()
+}
+
+test "when the time is over the game tells the server" {
+    let t = playing()
+    let late = MATCH.replace("\"now\":1000", "\"now\":61000")
+    for _ in 0..6u64 {
+        t.pass(1.3)
+        if t.last().body.contains("timeout") { return }
+        t.answer(200, late)
+    }
+    assert false
+}
+
+test "the search can be stopped" {
+    let t = begun("old", "Ігор")
+    t.answer(200, SESSION)
+    t.answer(200, NOWHERE)
+    t.tell(.QuickAsked)
+    assert t.last().body == r#"{"action":"search"}"#
+    t.answer(200, r#"{"room":null,"match":null,"search":{"players":2,"waited":4000},"invites":[],"recent":[]}"#)
+    let .Some(q) = t.s.search else { assert false; return }
+    assert q.players == 2 && q.seconds >= 4.0
+    t.tell(.SearchStopped)
+    assert t.s.search.is_none() && t.last().body == r#"{"action":"cancel"}"#
+}
+
+test "a room shows its players and why one cannot enter" {
+    let t = begun("old", "Ігор")
+    t.answer(200, SESSION)
+    t.answer(200, NOWHERE)
+    t.tell(.RoomEntered("ABCDEF"))
+    t.answer(409, r#"{"error":"no_room"}"#)
+    assert t.s.trouble == .Some(.NoRoom)
+    t.tell(.RoomAsked(dots.rules.Sheet.large()))
+    assert t.last().body.contains("large")
+    t.answer(200, r#"{"room":{"id":"r","code":"ABCDEF","sheet":"large","players":[{"name":"Ігор","host":true}]},"match":null}"#)
+    let .Some(r) = t.s.room else { assert false; return }
+    assert r.code == "ABCDEF" && r.players.len() == 1 && r.players[0].host && r.sheet == dots.rules.Sheet.large()
+}

@@ -1,0 +1,68 @@
+/// Play with other people through the server. This package knows what to ask and what the answers mean;
+/// how a request travels is the business of the host. Nothing here opens a socket or reads a clock.
+namespace dots.online
+
+/// What the host has to send: always POST with JSON to the server's address plus `path`. The answer comes
+/// back as `Event.Answered` with the same `id`. An empty `token` means "no sign-in".
+@derive(Eq) pub struct Request { pub id: u64, pub path: str, pub token: str, pub body: str }
+
+@derive(Copy, Eq, Show) pub enum Trouble {
+    /// The server did not answer.
+    NoNetwork
+    /// It answered with something this version does not understand.
+    Server
+    NameTaken
+    NameEmpty
+    NoRoom
+    RoomFull
+    NoPlayer
+    AlreadyHere
+    Declined
+    TooFewPlayers
+    InMatch
+}
+
+@derive(Copy, Eq, Show) pub enum Account {
+    /// Nobody has needed the server yet.
+    Away
+    /// An anonymous account is being opened, or the old one signed in again.
+    Entering
+    /// Signed in, but without a name that other players could see.
+    Nameless
+    Ready
+}
+
+@derive(Copy, Eq, Show) pub enum Status { Offline, Online, Playing }
+
+@derive(Eq) pub struct Person { pub name: str, pub status: dots.online.Status }
+@derive(Eq) pub struct Guest { pub name: str, pub host: bool }
+@derive(Eq) pub struct Room { pub code: str, pub sheet: dots.rules.Sheet, pub players: Vec<dots.online.Guest> }
+@derive(Eq) pub struct Invite { pub from: str, pub code: str }
+@derive(Copy, Eq) pub struct Search { pub players: u64, pub seconds: f32 }
+
+/// An accepted command that changes the sheet or the seats.
+@derive(Copy, Eq) pub enum Move { Place(u64), Surrender, Timeout }
+@derive(Copy, Eq) pub struct Step { pub seat: u64, pub what: dots.online.Move }
+
+@derive(Copy, Eq) pub struct Offer { pub seat: u64, pub accepted: [bool; 4] }
+
+@derive(Copy, Eq, Show) pub enum Ending { Going, SheetFull, Agreed, LastStanding, Abandoned }
+
+/// The match on the server as far as this device knows it.
+pub struct Live {
+    pub id: str
+    pub sheet: dots.rules.Sheet
+    pub names: Vec<str>
+    pub seat: u64
+    /// Dots and departures in order; offers to finish are not among them.
+    pub steps: Vec<dots.online.Step>
+    /// Number of accepted commands of every kind.
+    pub version: u64
+    pub turn: u64
+    /// Seconds left for the player to move, counted on by `Event.Waited`.
+    pub left: f32
+    pub offer: Option<dots.online.Offer> = .None
+    pub ending: dots.online.Ending = .Going
+    /// The seconds this device has known that the time is over and waited for the server to agree.
+    priv late: f32 = 0.0
+}

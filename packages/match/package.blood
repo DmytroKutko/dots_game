@@ -1,6 +1,9 @@
 Package {
     name: "dots.match"
     version: "0.1.0"
-    deps: [Dep { name: "dots.rules", caps: [] }]
+    deps: [
+        Dep { name: "dots.rules", caps: [] }
+        Dep { name: "dots.bot", caps: [] }
+    ]
     caps: []
 }

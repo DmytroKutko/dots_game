@@ -1,0 +1,105 @@
+/// The words the server speaks, as JSON. They have their own shapes, so that renaming something in the
+/// domain never breaks the talk with the server.
+namespace dots.online
+
+@derive(Copy, std.Json) struct NothingDto {}
+@derive(std.Json) struct RefreshDto { refresh_token: str }
+@derive(std.Json) struct SessionDto { access_token: str, refresh_token: str }
+@derive(std.Json) struct NameDto { name: str }
+@derive(std.Json) struct ActionDto { action: str }
+@derive(std.Json) struct SheetAskDto { action: str, sheet: str }
+@derive(std.Json) struct CodeAskDto { action: str, code: str }
+@derive(std.Json) struct NameAskDto { action: str, name: str }
+@derive(std.Json) struct MatchAskDto { action: str, @std.Json(rename: "match") id: str }
+@derive(std.Json) struct PlayDto { action: str, @std.Json(rename: "match") in_match: str, version: u64, id: str, kind: str }
+@derive(std.Json) struct PlaceDto { action: str, @std.Json(rename: "match") in_match: str, version: u64, id: str, kind: str, at: u64 }
+@derive(std.Json) struct ErrorDto { error: str = "" }
+
+@derive(std.Json) struct GuestDto { name: str, host: bool }
+@derive(std.Json) struct RoomDto { code: str, sheet: str, players: Vec<GuestDto> }
+@derive(Copy, std.Json) struct SearchDto { players: u64, waited: u64 }
+@derive(std.Json) struct InviteDto { from: str, code: str }
+@derive(std.Json) struct PersonDto { name: str, status: str }
+@derive(std.Json) struct LobbyDto {
+    room: Option<RoomDto> = .None
+    @std.Json(rename: "match") in_match: Option<str> = .None
+    search: Option<SearchDto> = .None
+    invites: Vec<InviteDto> = []
+    recent: Vec<PersonDto> = []
+}
+
+@derive(std.Json) struct CommandDto { seat: u64, kind: str, at: u64 = 0 }
+@derive(std.Json) struct OfferDto { seat: u64, accepted: Vec<u64> }
+@derive(std.Json) struct StateDto { turn: u64, turn_ends: u64, offer: Option<OfferDto> = .None, ending: str }
+/// The whole match, or after a play only `status`, `version`, `now` and `state`.
+@derive(std.Json) struct MatchDto {
+    status: str = ""
+    version: u64
+    now: u64
+    state: StateDto
+    sheet: str = ""
+    seat: u64 = 0
+    names: Vec<str> = []
+    commands: Vec<CommandDto> = []
+}
+
+fn word_of(sheet: dots.rules.Sheet) -> str {
+    if sheet == dots.rules.Sheet.small() { "small" } else if sheet == dots.rules.Sheet.large() { "large" } else { "medium" }
+}
+
+fn sheet_of(word: str) -> dots.rules.Sheet {
+    match word { "small" => dots.rules.Sheet.small(), "large" => dots.rules.Sheet.large(), _ => dots.rules.Sheet.medium() }
+}
+
+fn status_of(word: str) -> dots.online.Status {
+    match word { "online" => .Online, "playing" => .Playing, _ => .Offline }
+}
+
+fn ending_of(word: str) -> dots.online.Ending {
+    match word { "sheet_full" => .SheetFull, "agreed" => .Agreed, "last_standing" => .LastStanding, "abandoned" => .Abandoned, _ => .Going }
+}
+
+fn trouble_of(word: str) -> dots.online.Trouble {
+    match word {
+        "name_taken" => .NameTaken
+        "empty_name" => .NameEmpty
+        "no_room" => .NoRoom
+        "room_full" => .RoomFull
+        "no_player" => .NoPlayer
+        "already_here" => .AlreadyHere
+        "declined" | "too_many_invites" => .Declined
+        "too_few_players" => .TooFewPlayers
+        "in_match" => .InMatch
+        _ => .Server
+    }
+}
+
+fn steps_of(commands: Vec<CommandDto>) -> Vec<dots.online.Step> {
+    let out: Vec<dots.online.Step> = []
+    for c in commands {
+        match c.kind {
+            "place" => out.push(Step { seat: c.seat, what: .Place(c.at) })
+            "surrender" => out.push(Step { seat: c.seat, what: .Surrender })
+            "timeout" => out.push(Step { seat: c.seat, what: .Timeout })
+            _ => {}
+        }
+    }
+    move out
+}
+
+fn offer_of(d: Option<OfferDto>) -> Option<dots.online.Offer> {
+    let .Some(o) = d else { return .None }
+    let accepted: [bool; 4] = [false; 4]
+    for seat in o.accepted { if seat < 4 { accepted[seat] = true } }
+    .Some(Offer { seat: o.seat, accepted })
+}
+
+fn left_of(d: MatchDto) -> f32 { if d.state.turn_ends > d.now { (d.state.turn_ends - d.now).to_f32() / 1000.0 } else { 0.0 } }
+
+fn live_of(id: str, d: MatchDto) -> Option<dots.online.Live> {
+    if d.names.len() < 2 || d.names.len() > 4 || d.seat >= d.names.len() || d.state.turn >= d.names.len() { return .None }
+    .Some(Live {
+        id: id.clone(), sheet: sheet_of(d.sheet), names: d.names.clone(), seat: d.seat, steps: steps_of(d.commands)
+        version: d.version, turn: d.state.turn, left: left_of(d), offer: offer_of(d.state.offer), ending: ending_of(d.state.ending)
+    })
+}

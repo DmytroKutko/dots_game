@@ -30,7 +30,7 @@ test "damaged bytes open nothing" {
         // Losing whole moves at the end is still a match; anything else must not crash.
         let _ = State.open(good.view_of()[0..cut])
     }
-    for i in 0..9u64 {
+    for i in 0..13u64 {
         let bad = good.clone()
         bad[i] = 200
         assert i == 4 || State.open(bad.view_of()).is_none()
@@ -39,4 +39,16 @@ test "damaged bytes open nothing" {
     twice.push(5)
     twice.push(0)
     assert State.open(twice.view_of()).is_none()
+}
+
+test "bots come back to their seats" {
+    let s = State.seated(Table { sheet: dots.rules.Sheet.small(), names: ["Оля", "Бот 1", "Бот 2"], seats: [.Human, .Bot(.Easy), .Bot(.Hard), .Human] }, 3)
+    reduce(mut s, .Placed(5))
+    let .Some(back) = State.open(s.save().view_of()) else { assert false; return }
+    assert back.seats == s.seats && back.game.turn == 1
+}
+
+test "a match with the server is not saved here" {
+    let s = State.seated(Table { sheet: dots.rules.Sheet.small(), names: ["Оля", "Ігор"], seats: [.Human, .Away, .Human, .Human] }, 3)
+    assert s.save().len() == 0
 }
