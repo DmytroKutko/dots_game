@@ -51,7 +51,7 @@ Everybody plays with everybody: a Windows window, a browser tab and a phone can 
 
 | | Runs on | Get it |
 | --- | --- | --- |
-| **Browser** | A current browser, nothing to install | [Play](https://dmytrokutko.github.io/dots_game/) |
+| **Browser** | A current browser, nothing to install | [Play](https://dmytrokutko.github.io/dots_game/), also on [itch.io](https://dmytrokutko.itch.io/dots-game) |
 | **Android** | Android 9 and newer, 64-bit phones and tablets, upright or on the side | [dots-android.apk](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk), about 2.5 MB |
 | **Windows** | Windows 10 and 11, 64-bit | [dots-windows.zip](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-windows.zip), about 1.5 MB: unpack and start `dots.exe` |
 
@@ -93,7 +93,7 @@ Online play then needs a server; a local one runs in Docker. [Build and run from
 
 ## Read more
 
-[Rules](docs/game-rules.md) · [Design of the project](docs/specs/2027-01-01-dots-game-design.md) · [Look of the game](design/DESIGN.md) · [Decisions](docs/decisions/) · [Releases](https://github.com/DmytroKutko/dots_game/releases) · [Instructions for AI agents](AGENTS.md)
+[Rules](docs/game-rules.md) · [Design of the project](docs/specs/2027-01-01-dots-game-design.md) · [Look of the game](design/DESIGN.md) · [Decisions](docs/decisions/) · [Releases](https://github.com/DmytroKutko/dots_game/releases) · [itch.io](https://dmytrokutko.itch.io/dots-game) · [Instructions for AI agents](AGENTS.md)
 
 ## License
 
