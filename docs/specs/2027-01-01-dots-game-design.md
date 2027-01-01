@@ -130,19 +130,19 @@ All Blood packages are first-party and pinned to the compiler version. Anything 
 - The desktop build has a scripted offscreen mode that renders a named scene at a given frame to a PNG. CI compares these frames with approved pictures from this repository. Web and Android are compared by eye with side-by-side captures.
 - Touch: a tap places a tentative dot, then «Підтвердити хід» or «Скасувати»; pinch zooms, drag moves, a minimap shows the visible part. Mouse: hover highlight and immediate placement. The ink trail follows a finger while it is down.
 - «Спокійні» effects mode stays, and turns on by default when the system asks for reduced motion.
-- Target: 60 frames per second with four players on 24×16 on the phone agreed in stage 1.
+- Target: 60 frames per second with four players on 24×16 on the Poco X8 Pro Max.
 
 ## 6. Rules
 
 `docs/game-rules.md` is the source of truth. Settled here and recorded there:
 
 - Free points inside captured territory are closed for everybody.
-- After surrender in a 3–4 player match the dots and score stay, the turn is skipped, and the player cannot win.
+- A player who surrendered or ran out of time in a 3–4 player match is out: the dots and score stay, turns no longer come, nothing more is captured, and the player cannot win.
 - A match against bots has one to three of them. Each bot has its own level: easy, medium or hard. Two to four players in total, as in every mode.
 
 New for online play:
 
-- Turns are never skipped because of time. **Open question for the owner, needed before stage 3:** what happens when a player's 30 or 60 seconds run out. Recommended: that player loses the match, as in chess; with more than two players the others continue.
+- Every online turn has 60 seconds, the same for all. Turns are never skipped: whoever runs out of time loses, as in chess. With two players the match ends, with more the others play on. There is no timer versus bots or on one device.
 - A disconnected player may return while the match lasts. The match is not paused.
 - An offer to finish does not stop the clock or the play. It expires after 30 seconds. Every other active player must accept; silence, also from a disconnected player, is a refusal. A player may repeat an offer only after three more own turns.
 
@@ -160,9 +160,9 @@ New for online play:
 
 **Timer.** The server stores the turn deadline. There is no background process: after the deadline any client in the match sends `timeout`, and the server checks its own clock and applies the rule from section 6. If nobody is connected, the match stays still and is closed as abandoned on the next access after 24 hours.
 
-**Quick match.** Field 24×16, 30 seconds per turn. A match starts at once with four players, or after 30 seconds with two or three. With nobody else, the player may play a local bot match or keep searching.
+**Quick match.** Field 24×16. A match starts at once with four players, or after 30 seconds with two or three. With nobody else, the player may play a local bot match or keep searching.
 
-**Friends.** A room has a six-character code and a link; the host picks field and turn time and starts with 2–4 players. The web link opens the room directly; on Android and Windows the code is typed. The code `KRPK-482` in the designs is sample data. The host can also invite by exact nickname, as the rules and the lobby design require: the lobby lists found and recently met players with their online status, and an invited player who is online sees the invitation in the game. If the host leaves before the start, the room closes.
+**Friends.** A room has a six-character code and a link; the host picks the field and starts with 2–4 players. The web link opens the room directly; on Android and Windows the code is typed. The code `KRPK-482` in the designs is sample data. The host can also invite by exact nickname, as the rules and the lobby design require: the lobby lists found and recently met players with their online status, and an invited player who is online sees the invitation in the game. If the host leaves before the start, the room closes.
 
 **Wins.** The counter in the menu is kept on the device and counts wins in all modes, and is not sent anywhere.
 
@@ -188,7 +188,7 @@ Each stage is a few `feature/*` branches from `develop`, each with several commi
 4. CI: format and lint, all Blood tests, WASM build, and a check that `rules` and `bot` import nothing platform-specific.
 5. **Risk check:** one live sheet with animations and fonts on Windows, in Chrome and on a real Android phone, plus the rules module answering from a local Edge Function.
 
-The phone model is agreed with the owner before this check: it must be arm64 with Android 9 or newer and Vulkan. The tablet layout is checked on a real tablet if there is one, otherwise on an emulator or by size override on the phone.
+The phone is the owner's Poco X8 Pro Max. The tablet layout is checked on a real tablet if there is one, otherwise on an emulator or by size override on the phone.
 
 Done when: the owner has placed dots on all three, and the measured frame rate and any missing effects are written down. If a platform fails, stop and agree on a fallback before stage 2.
 
