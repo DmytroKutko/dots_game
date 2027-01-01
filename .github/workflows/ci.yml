@@ -21,13 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The version comes from workspace.blood, so the pin lives in one place.
-      - name: Install Blood
-        run: |
-          version="$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
-          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${version}/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
-          sh "$RUNNER_TEMP/install.sh" --version "$version"
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/blood
 
       - name: Verify
         run: ./scripts/verify.sh
@@ -38,6 +32,27 @@ jobs:
       - name: Build for Android
         run: ./scripts/build-android.sh
 
+  windows:
+    name: Game for Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/blood
+
+      - name: Build and pack
+        shell: bash
+        run: ./scripts/build-windows.sh && ./scripts/pack-windows.sh
+
+      # A picture without a window: the game starts on a clean computer and finds its fonts.
+      - name: Start it
+        shell: bash
+        run: |
+          cd build/windows
+          ./dots.exe --scene menu --headless-render menu.ppm --frames 5
+          test -s menu.ppm
+
   server:
     name: Server functions and local Supabase
     runs-on: ubuntu-24.04
@@ -45,13 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The version comes from workspace.blood, so the pin lives in one place.
-      - name: Install Blood
-        run: |
-          version="$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
-          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${version}/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
-          sh "$RUNNER_TEMP/install.sh" --version "$version"
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/blood
 
       - uses: denoland/setup-deno@v2
         with:

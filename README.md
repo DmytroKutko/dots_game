@@ -2,11 +2,11 @@
 
 «Крапки»: a turn-based strategy game on squared paper for 2–4 players, written in the [Blood](https://github.com/anomalyco/blood) language for Windows, web and Android.
 
-> In development: stage 2 of 4. Play against bots, on one device, or online with a friend or a stranger, on Windows, in a browser and on Android.
+Play against bots, on one device, or online with friends or strangers, on Windows, in a browser and on Android, in seven languages. Released games: [Releases](https://github.com/DmytroKutko/dots_game/releases).
 
 ![A match of four players](design/screens/light/web/game_4_players.png)
 
-## Play
+## Build it
 
 Install Blood at the version pinned in [`workspace.blood`](workspace.blood). On Windows run these in Git Bash.
 

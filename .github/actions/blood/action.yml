@@ -1,0 +1,23 @@
+name: Install Blood
+description: The compiler at the version from workspace.blood, so the pin lives in one place
+
+runs:
+  using: composite
+  steps:
+    - if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        version="$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
+        curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${version}/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+        sh "$RUNNER_TEMP/install.sh" --version "$version"
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $version = [regex]::Match((Get-Content workspace.blood -Raw), 'toolchain: "(.*)"').Groups[1].Value
+        $script = Join-Path $env:RUNNER_TEMP install.ps1
+        Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.ps1" -OutFile $script
+        $root = Join-Path $env:RUNNER_TEMP blood
+        & $script -Version $version -InstallRoot $root -NoPathUpdate
+        Join-Path $root bin | Out-File $env:GITHUB_PATH -Append -Encoding utf8

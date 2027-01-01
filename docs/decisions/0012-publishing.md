@@ -2,13 +2,14 @@
 
 **Problem.** The hosted server and the game in the browser must change together, and never by an ordinary pull request.
 
-**Choice.** `.github/workflows/publish.yml` runs for every merge into `main`, which is a release. It updates the database, then the functions, then the game on GitHub Pages. If a step fails, the next ones do not start, so a new game never meets an old server.
+**Choice.** `.github/workflows/publish.yml` runs for every merge into `main`, which is a release. It builds the Windows and Android games, then updates the database, then the functions, then the game on GitHub Pages, and makes the release, see [`0014`](0014-releases.md). If a step fails, the next ones do not start, so a new game never meets an old server.
 
 | Name | Kind | Where |
 | --- | --- | --- |
 | `SUPABASE_ACCESS_TOKEN` | Secret | Environment `production`, open to `main` only |
+| `ANDROID_KEY`, `ANDROID_KEY_PASSWORD` | Secrets | Environment `production` |
 | `SUPABASE_PROJECT_ID` | Variable | Environment `production` |
-| `API_URL`, `PUBLISHABLE_KEY` | Variables | Repository; every browser receives them |
+| `API_URL`, `PUBLISHABLE_KEY`, `PAGE_URL` | Variables | Repository; every browser receives them |
 
 **The token.** A scoped token of the Supabase account, for this project only, with the permissions `projects_read`, `database_write`, `database_pooling_config_read`, `edge_functions_read` and `edge_functions_write`. A token without a scope opens every project of the account and must not be used here.
 
