@@ -1,59 +1,96 @@
-# Dots Game
+<div align="center">
 
-«Крапки»: a turn-based strategy game on squared paper for 2–4 players, written in the [Blood](https://github.com/anomalyco/blood) language for Windows, web and Android.
+<img src="hosts/web/shell/icon.svg" width="96" alt="">
 
-Play against bots, on one device, or online with friends or strangers, on Windows, in a browser and on Android, in seven languages. Released games: [Releases](https://github.com/DmytroKutko/dots_game/releases).
+# Dots
 
-![A match of four players](design/screens/light/web/game_4_players.png)
+**The pen-and-paper classic, alive on every screen.**<br>
+Surround the other dots, take them, and watch your own.
 
-## Build it
+[![Play in the browser](https://img.shields.io/badge/Play_in_the_browser-1D4ED8?style=for-the-badge&logo=googlechrome&logoColor=white)](https://dmytrokutko.github.io/dots_game/)
+[![Download for Android](https://img.shields.io/badge/Android-APK-0B7A3E?style=for-the-badge&logo=android&logoColor=white)](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk)
+[![Download for Windows](https://img.shields.io/badge/Windows-ZIP-7C2FC9?style=for-the-badge)](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-windows.zip)
 
-Install Blood at the version pinned in [`workspace.blood`](workspace.blood). On Windows run these in Git Bash.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/play-dark.gif">
+  <img src="docs/media/play-light.gif" width="860" alt="A short match: Anna closes a chain around three red dots and takes them, then Max takes two blue ones">
+</picture>
+
+</div>
+
+## How to play
+
+1. **Place a dot.** Players take turns on the crossings of a squared sheet.
+2. **Build a chain.** Your dots connect to their neighbours across, down and diagonally.
+3. **Close it.** Every dot of the others inside is yours and scores a point. The land is closed for everybody.
+4. **Score the most.** The match ends when the sheet is full, or when everybody agrees to finish.
+
+The edge of the sheet does not close a chain. The [full rules](docs/game-rules.md) cover the rest.
+
+## Ways to play
+
+| Mode | Who you meet |
+| --- | --- |
+| **Quick match** | Two to four players, found online. A match of four starts at once. |
+| **With friends** | Open a room and send its link or its six-letter code. |
+| **Against bots** | One to three of them, each easy, medium or hard. |
+| **On one device** | Up to four people around one screen. |
+
+Online every turn has 60 seconds. There is no e-mail and no password: choose a nickname and play. If the connection drops, or you close the game, come back and play on while the match lasts.
+
+## One game, every screen
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/devices-dark.png">
+  <img src="docs/media/devices-light.png" alt="The game in a desktop window, on a tablet and on a phone">
+</picture>
+
+Everybody plays with everybody: a Windows window, a browser tab and a phone can share one sheet.
+
+| | Runs on | Get it |
+| --- | --- | --- |
+| **Browser** | A current browser, nothing to install | [Play](https://dmytrokutko.github.io/dots_game/) |
+| **Android** | Android 9 and newer, 64-bit phones and tablets, upright or on the side | [dots-android.apk](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk), about 2 MB |
+| **Windows** | Windows 10 and 11, 64-bit | [dots-windows.zip](https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-windows.zip), about 1.5 MB: unpack and start `dots.exe` |
+
+The Windows game has no paid certificate, so Windows may ask before the first start: “More info”, then “Run anyway”.
+
+## Written in Blood
+
+The whole game, from the rules to the last splash of ink, is written in [Blood](https://github.com/anomalyco/blood): one language and one codebase for all three platforms. Only thin shells speak to the system, with a little JavaScript in the browser, Java on Android, C on Windows and TypeScript on the server.
+
+```mermaid
+flowchart LR
+    hosts["<b>Hosts</b><br>Windows<br>Browser<br>Android"]
+    bridge["<b>bridge</b><br>notes between<br>game and system"]
+    view["<b>view</b><br>screens, sheet,<br>animations"]
+    features["<b>Features</b><br>match<br>online<br>settings"]
+    domain["<b>Domain</b><br>rules<br>bot"]
+    server["<b>Supabase</b><br>Edge Functions<br>Postgres"]
+    judge["<b>judge</b><br>checks moves,<br>in WebAssembly"]
+
+    hosts --> bridge --> view --> features --> domain
+    hosts <-. "moves" .-> server
+    server --> judge --> domain
+```
+
+- **Clean Architecture.** Dependencies point inwards. The rules know nothing about screens, networks or clocks, and the compiler refuses a pure package that tries to reach the system.
+- **State changes in one place.** An event goes into a reducer; new state and plain descriptions of the work to do come out. That makes a whole match easy to test.
+- **One set of rules.** The server runs the very same rules, compiled to WebAssembly, and checks every move. A tampered game cannot make a move the rules forbid.
+- **Drawn, not assembled.** Chains, hatching, splashes and transitions are drawn by the game itself on the graphics card.
+
+Curious why something is the way it is? Every important choice and workaround has a short record in [docs/decisions](docs/decisions/).
+
+## Build it yourself
+
+With Blood installed, in Git Bash on Windows:
 
 ```sh
 ./scripts/build-windows.sh && ./build/windows/dots.exe
 ```
 
-```sh
-./scripts/build-web.sh && python -m http.server 8791 --bind 127.0.0.1 --directory build/web
-```
-
-The second one serves the game at <http://127.0.0.1:8791>.
-
-For Android 9 and newer on 64-bit ARM, with the Android SDK, its NDK and Java 17. Set `ANDROID_HOME` first and connect a phone with USB debugging:
-
-```sh
-./scripts/build-android.sh && adb install -r build/android/dots.apk
-```
-
-## Play online
-
-A build talks to one server. Without any setting it is the local one, which needs Docker:
-
-```sh
-npx supabase@3.8.0 start
-```
-
-For a hosted Supabase project copy `.env.prod.example` to `.env.prod`, fill in the address and the publishable key, and build with `DOTS_ENV=prod`:
-
-```sh
-DOTS_ENV=prod ./scripts/build-windows.sh
-```
-
-The server must be running when the game is built: its address goes into the build. A phone reaches the local server through USB after `adb reverse tcp:55321 tcp:55321`.
-
-## Work on it
-
-Before a push:
-
-```sh
-./scripts/verify.sh
-```
+Online play then needs a server; a local one runs in Docker. [Build and run from source](docs/development.md) covers this, the browser and Android.
 
 ## Read more
 
-* [Design of the project](docs/specs/2027-01-01-dots-game-design.md) and the [plan of the current stage](docs/plans/stage-2-client.md)
-* [Rules of the game](docs/game-rules.md)
-* [Why things are done this way](docs/decisions/)
-* [Look of the game](design/DESIGN.md)
-* [Instructions for AI agents](AGENTS.md)
+[Rules](docs/game-rules.md) · [Design of the project](docs/specs/2027-01-01-dots-game-design.md) · [Look of the game](design/DESIGN.md) · [Decisions](docs/decisions/) · [Releases](https://github.com/DmytroKutko/dots_game/releases) · [Instructions for AI agents](AGENTS.md)
