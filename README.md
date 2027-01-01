@@ -10,6 +10,7 @@ Surround the other dots, take them, and watch your own.
 <a href="https://github.com/anomalyco/blood"><img src="docs/media/written-in-blood.png" height="44" alt="Written in Blood 0.0.30"></a>
 
 <a href="https://dmytrokutko.github.io/dots_game/"><img src="docs/media/button-play.png" height="44" alt="Play in the browser"></a>
+<a href="https://dmytrokutko.itch.io/dots-game"><img src="docs/media/button-itch.png" height="44" alt="Play on itch.io"></a>
 <a href="https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-android.apk"><img src="docs/media/button-android.png" height="44" alt="Download the APK for Android"></a>
 <a href="https://github.com/DmytroKutko/dots_game/releases/latest/download/dots-windows.zip"><img src="docs/media/button-windows.png" height="44" alt="Download the ZIP for Windows"></a>
 
